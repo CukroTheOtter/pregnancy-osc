@@ -12,7 +12,7 @@ import { TEST_BUDDIES, isTestBuddy } from "./testbuddy";
 
 const KEY = "pregsys-mock-data";
 // PiShock's details in the preview (memory only, like the app keeps them out of the save).
-let mockPi = { username: "", apikey: "", code: "", usbShocker: null as number | null, openshockToken: "", openshockShocker: "" };
+let mockPi = { username: "", apikey: "", code: "", usbShocker: null as number | null, openshockToken: "", openshockShocker: "", openshockServer: "" };
 const mockPiReady = () => {
   const link = data.settings.haptics?.pishock?.link ?? "piShockWeb";
   if (link === "piShockUsb") return mockPi.usbShocker !== null;
@@ -774,7 +774,7 @@ export const mock = {
   },
   // PiShock in the preview: details kept in memory, nothing is ever sent.
   async get_pishock() {
-    return { username: mockPi.username, code: mockPi.code, hasKey: !!mockPi.apikey, usbShocker: mockPi.usbShocker, hasToken: !!mockPi.openshockToken, openshockShocker: mockPi.openshockShocker };
+    return { username: mockPi.username, code: mockPi.code, hasKey: !!mockPi.apikey, usbShocker: mockPi.usbShocker, hasToken: !!mockPi.openshockToken, openshockShocker: mockPi.openshockShocker, openshockServer: mockPi.openshockServer };
   },
   async save_pishock({ update }: { update: Record<string, string | number | undefined> }) {
     const t = (v: unknown) => String(v).trim();
@@ -784,6 +784,12 @@ export const mock = {
     if (update.usbShocker !== undefined) mockPi.usbShocker = Number(update.usbShocker);
     if (update.openshockToken !== undefined) mockPi.openshockToken = t(update.openshockToken);
     if (update.openshockShocker !== undefined) mockPi.openshockShocker = t(update.openshockShocker);
+    if (update.openshockServer !== undefined) {
+      const v = t(update.openshockServer).replace(/\/+$/, "");
+      if (v && !/^https?:\/\/\S+$/.test(v)) throw "The server address starts with https:// (or http://).";
+      if (v !== mockPi.openshockServer) mockPi.openshockShocker = "";
+      mockPi.openshockServer = v;
+    }
     changed();
   },
   async find_shockers({ link }: { link: string }) {

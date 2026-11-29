@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 /// Shown in PiShock's and OpenShock's logs as who sent it.
 const NAME: &str = "PregnancyOSC";
 const PISHOCK_URL: &str = "https://do.pishock.com/api/apioperate/";
+/// OpenShock's own server (`Account::openshock_server` empty).
 const OPENSHOCK_API: &str = "https://api.openshock.app";
 /// The encrypted details.
 const FILE: &str = "shocker.dat";
@@ -49,9 +50,17 @@ pub struct Account {
     pub openshock_token: String,
     /// OpenShock: the shocker's id (a UUID).
     pub openshock_shocker: String,
+    /// OpenShock: a self-hosted server's API address (empty: openshock.app).
+    pub openshock_server: String,
 }
 
 impl Account {
+    /// The OpenShock API to use, without a trailing slash.
+    fn openshock_api(&self) -> String {
+        let s = self.openshock_server.trim().trim_end_matches('/');
+        if s.is_empty() { OPENSHOCK_API.to_string() } else { s.to_string() }
+    }
+
     fn ready(&self, link: ShockerLink) -> bool {
         let filled = |s: &str| !s.trim().is_empty();
         match link {
@@ -72,6 +81,7 @@ pub struct AccountView {
     pub usb_shocker: Option<u32>,
     pub has_token: bool,
     pub openshock_shocker: String,
+    pub openshock_server: String,
 }
 
 /// A change from the UI: only the fields that are set change.
@@ -84,6 +94,20 @@ pub struct AccountUpdate {
     pub usb_shocker: Option<u32>,
     pub openshock_token: Option<String>,
     pub openshock_shocker: Option<String>,
+    pub openshock_server: Option<String>,
+}
+
+/// A server address the app will use: http(s) only, no spaces. Empty is OpenShock's own.
+pub fn check_server(s: &str) -> Result<String, String> {
+    let s = s.trim().trim_end_matches('/');
+    if s.is_empty() {
+        return Ok(String::new());
+    }
+    let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).ok_or("The server address starts with https:// (or http://).")?;
+    if rest.is_empty() || rest.contains(char::is_whitespace) {
+        return Err("That doesn't look like a server address.".into());
+    }
+    Ok(s.to_string())
 }
 
 /// A shocker found on the hub (USB) or the OpenShock account.
@@ -179,6 +203,7 @@ impl PiShock {
             usb_shocker: a.usb_shocker,
             has_token: !a.openshock_token.is_empty(),
             openshock_shocker: a.openshock_shocker.clone(),
+            openshock_server: a.openshock_server.clone(),
         }
     }
 
@@ -188,6 +213,7 @@ impl PiShock {
 
     /// Saves the details that are set in `u`.
     pub fn save(&self, u: AccountUpdate) -> Result<(), String> {
+        let server = u.openshock_server.as_deref().map(check_server).transpose()?;
         let a = {
             let mut a = self.account.lock().unwrap();
             let t = |s: String| s.trim().to_string();
@@ -208,6 +234,13 @@ impl PiShock {
             }
             if let Some(v) = u.openshock_shocker {
                 a.openshock_shocker = t(v);
+            }
+            if let Some(v) = server {
+                // Another server: its shockers are different ones.
+                if v != a.openshock_server {
+                    a.openshock_shocker.clear();
+                }
+                a.openshock_server = v;
             }
             a.clone()
         };
@@ -324,11 +357,11 @@ fn openshock(a: &Account, cmd: PiCmd) -> Result<String, String> {
         "customName": NAME,
     });
     let mut res = agent()
-        .post(format!("{OPENSHOCK_API}/2/shockers/control"))
+        .post(format!("{}/2/shockers/control", a.openshock_api()))
         .header("Open-Shock-Token", &a.openshock_token)
         .header("Content-Type", "application/json")
         .send(body.to_string())
-        .map_err(|e| format!("Couldn't reach OpenShock: {e}"))?;
+        .map_err(|e| format!("Couldn't reach OpenShock at {}: {e}", a.openshock_api()))?;
     let status = res.status().as_u16();
     let text = res.body_mut().read_to_string().unwrap_or_default();
     match status {
@@ -346,10 +379,10 @@ fn openshock_shockers(a: &Account) -> Result<Vec<FoundShocker>, String> {
     let mut out: Vec<FoundShocker> = Vec::new();
     for endpoint in ["/1/shockers/own", "/1/shockers/shared"] {
         let mut res = agent()
-            .get(format!("{OPENSHOCK_API}{endpoint}"))
+            .get(format!("{}{endpoint}", a.openshock_api()))
             .header("Open-Shock-Token", &a.openshock_token)
             .call()
-            .map_err(|e| format!("Couldn't reach OpenShock: {e}"))?;
+            .map_err(|e| format!("Couldn't reach OpenShock at {}: {e}", a.openshock_api()))?;
         let status = res.status().as_u16();
         let text = res.body_mut().read_to_string().unwrap_or_default();
         if !(200..300).contains(&status) {
@@ -589,6 +622,18 @@ mod tests {
         collect_shockers(&shared, "", &mut out);
         assert_eq!(out.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect::<Vec<_>>(), vec![("s1", "Desk hub: Left"), ("s2", "Their hub: Main")]);
         assert!(out[1].paused);
+    }
+
+    #[test]
+    fn custom_openshock_server() {
+        assert_eq!(check_server("  https://shock.example.com/ ").unwrap(), "https://shock.example.com");
+        assert_eq!(check_server("http://192.168.1.20:5000").unwrap(), "http://192.168.1.20:5000");
+        assert_eq!(check_server("").unwrap(), "");
+        assert!(check_server("shock.example.com").is_err());
+        assert!(check_server("https://").is_err());
+        assert_eq!(Account::default().openshock_api(), OPENSHOCK_API);
+        let a = Account { openshock_server: "https://my.server/".into(), ..Default::default() };
+        assert_eq!(a.openshock_api(), "https://my.server");
     }
 
     #[test]

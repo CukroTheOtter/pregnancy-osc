@@ -142,6 +142,8 @@ export interface ShockerAccount {
   usbShocker: number | null;
   hasToken: boolean;
   openshockShocker: string;
+  /** A self-hosted OpenShock server (empty: openshock.app). */
+  openshockServer: string;
 }
 
 /** A change to the shocker's details: only the fields that are set change. */
@@ -152,6 +154,7 @@ export interface ShockerAccountUpdate {
   usbShocker?: number;
   openshockToken?: string;
   openshockShocker?: string;
+  openshockServer?: string;
 }
 
 export interface FoundShocker {

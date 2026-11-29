@@ -100,7 +100,7 @@
     "Pregnancy OSC is a fun app, not a safety device. It can send late, at the wrong time, or not at all, and it can break.\n\n" +
     "Follow PiShock's own safety guide. Don't use it if you have a heart condition or a pacemaker, never on your chest, neck or head, and stop if anything hurts.\n\n" +
     "Set limits on your share code at pishock.com too: they hold whatever the app sends.";
-  let pi = $state({ username: "", apikey: "", code: "", hasKey: false, usbShocker: null as number | null, token: "", hasToken: false, openshockShocker: "" });
+  let pi = $state({ username: "", apikey: "", code: "", hasKey: false, usbShocker: null as number | null, token: "", hasToken: false, openshockShocker: "", openshockServer: "" });
   let found = $state<FoundShocker[] | null>(null);
   const LINKS: [ShockerLink, string, string][] = [
     ["piShockWeb", "PiShock", "over the internet"],
@@ -119,7 +119,11 @@
   async function findShockers() {
     piBusy = true;
     try {
-      if (h.pishock.link === "openShock" && pi.token.trim()) await api.savePishock({ openshockToken: pi.token });
+      if (h.pishock.link === "openShock") {
+        await api.savePishock({ openshockServer: pi.openshockServer, ...(pi.token.trim() ? { openshockToken: pi.token } : {}) });
+        const v = await api.getPishock();
+        pi = { ...pi, ...v, token: "" };
+      }
       found = await api.findShockers(h.pishock.link);
       piMsg = found.length ? "" : "⚠️ No shockers found.";
     } catch (e) {
@@ -1040,6 +1044,8 @@
         {:else}
           <input bind:value={pi.token} type="password" placeholder={pi.hasToken ? "API token (saved)" : "API token"} aria-label="OpenShock API token" autocomplete="off" />
           <span class="hint">From openshock.app: Settings, API tokens. Then find your shocker.</span>
+          <input bind:value={pi.openshockServer} placeholder="Server: https://api.openshock.app" aria-label="OpenShock server" autocomplete="off" />
+          <span class="hint">Only if you run your own OpenShock server: its API address. Leave empty for openshock.app.{#if pi.openshockServer.trim().startsWith("http://")} ⚠️ http:// sends your token unencrypted: only use it on your own network.{/if}</span>
           <span class="small">{pi.openshockShocker ? `Shocker picked` : "No shocker picked yet"}</span>
           <div class="row"><button class="soft small" disabled={piBusy || (!pi.token.trim() && !pi.hasToken)} onclick={findShockers}>Find my shockers</button></div>
         {/if}
