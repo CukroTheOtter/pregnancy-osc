@@ -51,6 +51,8 @@ struct Engine {
     ogb_sent: ([f32; 4], i64),
     /// Feel it: PiShock's spacing and shock limits.
     pi_limiter: pregsys_core::haptics::PiLimiter,
+    /// VRChat's Safe Mode was on last check (its start stops everything).
+    panic_was: bool,
     driver: Driver,
     bridge: Option<Bridge>,
     /// The OSC settings the bridge was started with.
@@ -187,6 +189,7 @@ impl Engine {
             feel: Default::default(),
             ogb_sent: ([0.0; 4], 0),
             pi_limiter: Default::default(),
+            panic_was: false,
             driver: Driver::new(mapping),
             bridge: None,
             bridge_osc: None,
@@ -872,12 +875,12 @@ impl Engine {
             return;
         }
         self.feel_on(f, now, s.ogb, s.controllers);
-        if s.pishock.on && self.shared.pishock.ready() {
+        if s.pishock.on && self.shared.pishock.ready(s.pishock.link) {
             let armed = self.shared.pishock.armed.load(std::sync::atomic::Ordering::SeqCst);
             let cmd = pregsys_core::haptics::pishock_cmd(f, &s.pishock, armed);
             if let Some(cmd) = self.pi_limiter.allow(cmd, s.pishock.vibrate, now) {
-                self.trace.note("pishock", &format!("{f:?}: {:?} {} for {} s", cmd.op, cmd.intensity, cmd.secs));
-                self.shared.pishock.send(cmd);
+                self.trace.note("pishock", &format!("{f:?}: {:?} {} for {} ms ({:?})", cmd.op, cmd.intensity, cmd.ms, s.pishock.link));
+                self.shared.pishock.send(cmd, s.pishock.link);
             } else {
                 self.trace.note("pishock", &format!("{f:?}: skipped (too soon after the last one)"));
             }
@@ -1306,10 +1309,17 @@ impl Engine {
         if safe_mode && !self.safe_mode_on {
             self.keep_belly_hidden();
         }
-        // The panic button disarms PiShock's shocks (arm again in Settings > Feel it).
-        if self.panic_on() && self.shared.pishock.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            self.trace.note("pishock", "VRChat's Safe Mode: shocks disarmed");
+        // The panic button stops the shocker and disarms shocks (arm again in Settings > Feel it).
+        let panic = self.panic_on();
+        if panic && !std::mem::replace(&mut self.panic_was, true) || panic && self.shared.pishock.armed.load(std::sync::atomic::Ordering::SeqCst) {
+            let link = self.shared.data.lock().unwrap().settings.haptics.pishock.link;
+            self.shared.pishock.armed.store(false, std::sync::atomic::Ordering::SeqCst);
+            self.shared.pishock.stop(link);
+            self.feel.stop();
+            self.shared.vr_buzz_queue.lock().unwrap().clear();
+            self.trace.note("pishock", "VRChat's Safe Mode: everything stopped, shocks disarmed");
         }
+        self.panic_was = panic;
         self.safe_mode_on = safe_mode;
         if hide != self.driver.auto_hide() {
             let why = match (hide, safe_mode) {
@@ -1581,7 +1591,10 @@ impl Engine {
         st.steamvr_running = self.steamvr;
         st.ogb_port = self.bridge.as_ref().and_then(|b| b.ogb()).map(|a| a.port());
         st.vr_buzz_ready = self.shared.vr_buzz_ready.load(std::sync::atomic::Ordering::SeqCst);
-        st.pishock_ready = self.shared.pishock.ready();
+        st.pishock_ready = {
+            let link = self.shared.data.lock().unwrap().settings.haptics.pishock.link;
+            self.shared.pishock.ready(link)
+        };
         st.pishock_armed = self.shared.pishock.armed.load(std::sync::atomic::Ordering::SeqCst);
         st.pishock_last = self.shared.pishock.last.lock().unwrap().clone();
         st.osc_active = self.linked;

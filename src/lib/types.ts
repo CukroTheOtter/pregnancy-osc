@@ -116,8 +116,12 @@ export interface HapticSettings {
 }
 
 /** PiShock (its account details are kept apart, never in the save or backups). */
+/** How the app reaches the shocker. */
+export type ShockerLink = "piShockWeb" | "piShockUsb" | "openShock";
+
 export interface PiShockSettings {
   on: boolean;
+  link: ShockerLink;
   /** The safety warning was read. */
   warned: boolean;
   /** 1 to 100: a big kick's vibration. */
@@ -128,7 +132,33 @@ export interface PiShockSettings {
   shockMoments: boolean;
 }
 
-export type PiOp = "shock" | "vibrate" | "beep";
+export type PiOp = "shock" | "vibrate" | "beep" | "stop";
+
+/** The shocker's saved details as the UI sees them (never a key or token). */
+export interface ShockerAccount {
+  username: string;
+  code: string;
+  hasKey: boolean;
+  usbShocker: number | null;
+  hasToken: boolean;
+  openshockShocker: string;
+}
+
+/** A change to the shocker's details: only the fields that are set change. */
+export interface ShockerAccountUpdate {
+  username?: string;
+  apikey?: string;
+  code?: string;
+  usbShocker?: number;
+  openshockToken?: string;
+  openshockShocker?: string;
+}
+
+export interface FoundShocker {
+  id: string;
+  name: string;
+  paused: boolean;
+}
 
 export interface LaborSettings {
   start: LaborStart;

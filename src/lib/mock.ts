@@ -12,7 +12,13 @@ import { TEST_BUDDIES, isTestBuddy } from "./testbuddy";
 
 const KEY = "pregsys-mock-data";
 // PiShock's details in the preview (memory only, like the app keeps them out of the save).
-let mockPi = { username: "", apikey: "", code: "" };
+let mockPi = { username: "", apikey: "", code: "", usbShocker: null as number | null, openshockToken: "", openshockShocker: "" };
+const mockPiReady = () => {
+  const link = data.settings.haptics?.pishock?.link ?? "piShockWeb";
+  if (link === "piShockUsb") return mockPi.usbShocker !== null;
+  if (link === "openShock") return !!(mockPi.openshockToken && mockPi.openshockShocker);
+  return !!(mockPi.username && mockPi.apikey && mockPi.code);
+};
 let mockPiArmed = false;
 type Listener = (payload: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
@@ -139,7 +145,7 @@ function status(): Status {
     steamvrRunning: false,
     ogbPort: 33776,
     vrBuzzReady: false,
-    pishockReady: !!(mockPi.username && mockPi.apikey && mockPi.code),
+    pishockReady: mockPiReady(),
     pishockArmed: mockPiArmed,
     pishockLast: null,
     xsoverlayRunning: false,
@@ -768,13 +774,26 @@ export const mock = {
   },
   // PiShock in the preview: details kept in memory, nothing is ever sent.
   async get_pishock() {
-    return { username: mockPi.username, code: mockPi.code, hasKey: !!mockPi.apikey };
+    return { username: mockPi.username, code: mockPi.code, hasKey: !!mockPi.apikey, usbShocker: mockPi.usbShocker, hasToken: !!mockPi.openshockToken, openshockShocker: mockPi.openshockShocker };
   },
-  async save_pishock({ username, apikey, code }: { username: string; apikey: string | null; code: string }) {
-    mockPi = { username: username.trim(), code: code.trim(), apikey: apikey === null ? mockPi.apikey : apikey.trim() };
+  async save_pishock({ update }: { update: Record<string, string | number | undefined> }) {
+    const t = (v: unknown) => String(v).trim();
+    if (update.username !== undefined) mockPi.username = t(update.username);
+    if (update.apikey !== undefined) mockPi.apikey = t(update.apikey);
+    if (update.code !== undefined) mockPi.code = t(update.code);
+    if (update.usbShocker !== undefined) mockPi.usbShocker = Number(update.usbShocker);
+    if (update.openshockToken !== undefined) mockPi.openshockToken = t(update.openshockToken);
+    if (update.openshockShocker !== undefined) mockPi.openshockShocker = t(update.openshockShocker);
+    changed();
+  },
+  async find_shockers({ link }: { link: string }) {
+    if (link === "openShock" && !mockPi.openshockToken) throw "Fill in your OpenShock API token first.";
+    return link === "piShockUsb"
+      ? [{ id: "420", name: "Shocker 420", paused: false }]
+      : [{ id: "00000000-0000-4000-8000-000000000001", name: "Preview hub: Shocker", paused: false }];
   },
   async test_pishock({ op }: { op: string }) {
-    if (!mockPi.username || !mockPi.apikey || !mockPi.code) throw "Fill in your PiShock username, API key and share code first.";
+    if (!mockPiReady()) throw "Fill in the shocker's details first.";
     return `Preview: would ${op} (nothing sent)`;
   },
   async arm_pishock({ on }: { on: boolean }) {

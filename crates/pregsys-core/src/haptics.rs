@@ -62,12 +62,34 @@ impl HapticSettings {
     }
 }
 
-/// PiShock (the account details are kept apart from the settings, never in
-/// backups). Shocks also need arming each time the app starts (not saved).
+/// How the app reaches the shocker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ShockerLink {
+    /// PiShock's web API (username, API key, share code). Whole seconds only.
+    #[default]
+    PiShockWeb,
+    /// A PiShock hub plugged into this PC by USB (its Serial API). No internet.
+    PiShockUsb,
+    /// OpenShock's API (an API token and a shocker).
+    OpenShock,
+}
+
+impl ShockerLink {
+    /// Only whole seconds (PiShock's web API).
+    pub fn whole_seconds(self) -> bool {
+        self == ShockerLink::PiShockWeb
+    }
+}
+
+/// The shocker: PiShock (web or USB) or OpenShock (`pishock` in the save for
+/// older versions). The account details are kept apart from the settings,
+/// never in backups. Shocks also need arming each time the app starts (not saved).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PiShockSettings {
     pub on: bool,
+    pub link: ShockerLink,
     /// You've read the safety warning.
     pub warned: bool,
     /// 1 to 100: a big kick's vibration (smaller kicks are softer).
@@ -81,17 +103,19 @@ pub struct PiShockSettings {
 
 impl Default for PiShockSettings {
     fn default() -> Self {
-        Self { on: false, warned: false, vibrate: 30, shock_max: 5, shock_contractions: false, shock_moments: true }
+        Self { on: false, link: ShockerLink::default(), warned: false, vibrate: 30, shock_max: 5, shock_contractions: false, shock_moments: true }
     }
 }
 
 /// The app never shocks harder than this, whatever the settings say.
 pub const SHOCK_HARD_MAX: u8 = 50;
-/// A shock is always this long (seconds), the shortest PiShock does.
-pub const SHOCK_SECS: u8 = 1;
-/// The longest vibration the app sends (seconds).
-pub const VIBRATE_MAX_SECS: u8 = 2;
-/// Nothing goes to the PiShock more often than this.
+/// A shock is always this long (ms).
+pub const SHOCK_MS: u32 = 1_000;
+/// The shortest buzz (OpenShock's minimum).
+pub const MIN_MS: u32 = 300;
+/// The longest vibration the app sends (ms).
+pub const VIBRATE_MAX_MS: u32 = 2_000;
+/// Nothing goes to the shocker more often than this.
 pub const PI_GAP_MS: i64 = 3_000;
 /// At most one shock in this long...
 pub const SHOCK_GAP_MS: i64 = 60_000;
@@ -106,57 +130,89 @@ pub enum PiOp {
     Shock,
     Vibrate,
     Beep,
+    /// Stop whatever is running (USB and OpenShock; the web API has no stop).
+    Stop,
 }
 
 impl PiOp {
-    /// PiShock's `Op` number.
-    pub fn code(self) -> u8 {
+    /// PiShock web's `Op` number (None: it has no stop).
+    pub fn web_code(self) -> Option<u8> {
         match self {
-            PiOp::Shock => 0,
-            PiOp::Vibrate => 1,
-            PiOp::Beep => 2,
+            PiOp::Shock => Some(0),
+            PiOp::Vibrate => Some(1),
+            PiOp::Beep => Some(2),
+            PiOp::Stop => None,
+        }
+    }
+
+    /// PiShock USB's `op`.
+    pub fn usb_name(self) -> &'static str {
+        match self {
+            PiOp::Shock => "shock",
+            PiOp::Vibrate => "vibrate",
+            PiOp::Beep => "beep",
+            PiOp::Stop => "end",
+        }
+    }
+
+    /// OpenShock's control `type`.
+    pub fn openshock_name(self) -> &'static str {
+        match self {
+            PiOp::Shock => "Shock",
+            PiOp::Vibrate => "Vibrate",
+            PiOp::Beep => "Sound",
+            PiOp::Stop => "Stop",
         }
     }
 }
 
-/// One PiShock command, already inside the limits.
+/// One shocker command, already inside the limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PiCmd {
     pub op: PiOp,
-    /// 1 to 100 (to `SHOCK_HARD_MAX` for shocks).
+    /// 1 to 100 (to `SHOCK_HARD_MAX` for shocks; 0 for beep and stop).
     pub intensity: u8,
-    pub secs: u8,
+    pub ms: u32,
 }
 
 impl PiCmd {
+    pub const STOP: PiCmd = PiCmd { op: PiOp::Stop, intensity: 0, ms: 0 };
+
     /// The limits, whatever made it: shocks at most `SHOCK_HARD_MAX` for
-    /// `SHOCK_SECS`, vibration at most 100 for `VIBRATE_MAX_SECS`.
+    /// `SHOCK_MS`, vibration at most 100 for `VIBRATE_MAX_MS`.
     pub fn safe(self) -> Self {
         match self.op {
-            PiOp::Shock => PiCmd { op: PiOp::Shock, intensity: self.intensity.clamp(1, SHOCK_HARD_MAX), secs: SHOCK_SECS },
-            PiOp::Vibrate => PiCmd { op: PiOp::Vibrate, intensity: self.intensity.clamp(1, 100), secs: self.secs.clamp(1, VIBRATE_MAX_SECS) },
-            PiOp::Beep => PiCmd { op: PiOp::Beep, intensity: 0, secs: 1 },
+            PiOp::Shock => PiCmd { op: PiOp::Shock, intensity: self.intensity.clamp(1, SHOCK_HARD_MAX), ms: SHOCK_MS },
+            PiOp::Vibrate => PiCmd { op: PiOp::Vibrate, intensity: self.intensity.clamp(1, 100), ms: self.ms.clamp(MIN_MS, VIBRATE_MAX_MS) },
+            PiOp::Beep => PiCmd { op: PiOp::Beep, intensity: 0, ms: SHOCK_MS },
+            PiOp::Stop => PiCmd::STOP,
         }
+    }
+
+    /// Whole seconds for PiShock's web API (rounded up, at least 1).
+    pub fn secs(self) -> u32 {
+        self.ms.div_ceil(1000).max(1)
     }
 }
 
-/// What a feel does on the PiShock. Shocks only for big moments, only while
-/// armed, only when that moment is ticked; otherwise it vibrates.
+/// What a feel does on the shocker. Shocks only for big moments, only while
+/// armed, only when that moment is ticked; otherwise it vibrates. Kicks are
+/// short buzzes (a whole second on PiShock's web API).
 pub fn pishock_cmd(f: Feel, s: &PiShockSettings, armed: bool) -> PiCmd {
-    let vib = |share: f32, secs: u8| PiCmd { op: PiOp::Vibrate, intensity: ((s.vibrate as f32 * share).round() as u8).max(1), secs };
-    let shock = PiCmd { op: PiOp::Shock, intensity: s.shock_max, secs: SHOCK_SECS };
+    let vib = |share: f32, ms: u32| PiCmd { op: PiOp::Vibrate, intensity: ((s.vibrate as f32 * share).round() as u8).max(1), ms };
+    let shock = PiCmd { op: PiOp::Shock, intensity: s.shock_max, ms: SHOCK_MS };
     let cmd = match f {
-        Feel::Kick(KickStrength::Weak) => vib(0.5, 1),
-        Feel::Kick(KickStrength::Strong) => vib(0.75, 1),
-        Feel::Kick(KickStrength::Extreme) => vib(1.0, 1),
+        Feel::Kick(KickStrength::Weak) => vib(0.5, 300),
+        Feel::Kick(KickStrength::Strong) => vib(0.75, 500),
+        Feel::Kick(KickStrength::Extreme) => vib(1.0, 800),
         Feel::Contraction if armed && s.shock_contractions => shock,
         Feel::WaterBroke | Feel::Birth if armed && s.shock_moments => shock,
-        Feel::Contraction | Feel::WaterBroke | Feel::Birth => vib(1.0, 2),
+        Feel::Contraction | Feel::WaterBroke | Feel::Birth => vib(1.0, VIBRATE_MAX_MS),
     };
     cmd.safe()
 }
 
-/// Spaces PiShock commands out and counts shocks (see the limits above).
+/// Spaces shocker commands out and counts shocks (see the limits above).
 #[derive(Debug, Default)]
 pub struct PiLimiter {
     last_ms: Option<i64>,
@@ -175,7 +231,7 @@ impl PiLimiter {
             self.shocks.retain(|&t| now_ms - t < 3_600_000);
             let too_soon = self.shocks.last().is_some_and(|&t| now_ms - t < SHOCK_GAP_MS);
             if too_soon || self.shocks.len() >= SHOCKS_PER_HOUR {
-                cmd = PiCmd { op: PiOp::Vibrate, intensity: vibrate, secs: VIBRATE_MAX_SECS }.safe();
+                cmd = PiCmd { op: PiOp::Vibrate, intensity: vibrate, ms: VIBRATE_MAX_MS }.safe();
             } else {
                 self.shocks.push(now_ms);
             }
@@ -340,7 +396,7 @@ mod tests {
         // Not armed: big moments vibrate too.
         for f in [Feel::Contraction, Feel::WaterBroke, Feel::Birth] {
             assert_eq!(pishock_cmd(f, &s, false).op, PiOp::Vibrate);
-            assert_eq!(pishock_cmd(f, &s, true), PiCmd { op: PiOp::Shock, intensity: 20, secs: 1 });
+            assert_eq!(pishock_cmd(f, &s, true), PiCmd { op: PiOp::Shock, intensity: 20, ms: SHOCK_MS });
         }
         // Each moment has its own tick.
         let only_moments = PiShockSettings { shock_contractions: false, ..s.clone() };
@@ -352,15 +408,19 @@ mod tests {
     fn pishock_limits_hold_whatever_the_settings() {
         let wild = PiShockSettings { shock_max: 100, vibrate: 255, shock_moments: true, ..Default::default() };
         let c = pishock_cmd(Feel::Birth, &wild, true);
-        assert_eq!((c.intensity, c.secs), (SHOCK_HARD_MAX, SHOCK_SECS));
-        let v = PiCmd { op: PiOp::Vibrate, intensity: 0, secs: 15 }.safe();
-        assert_eq!((v.intensity, v.secs), (1, VIBRATE_MAX_SECS));
-        assert_eq!(PiCmd { op: PiOp::Shock, intensity: 90, secs: 15 }.safe().secs, 1);
+        assert_eq!((c.intensity, c.ms), (SHOCK_HARD_MAX, SHOCK_MS));
+        let v = PiCmd { op: PiOp::Vibrate, intensity: 0, ms: 15_000 }.safe();
+        assert_eq!((v.intensity, v.ms), (1, VIBRATE_MAX_MS));
+        assert_eq!(PiCmd { op: PiOp::Shock, intensity: 90, ms: 15_000 }.safe().ms, SHOCK_MS);
+        assert_eq!(PiCmd { op: PiOp::Vibrate, intensity: 10, ms: 1 }.safe().ms, MIN_MS);
+        // The web API only takes whole seconds: a short kick is a second there.
+        assert_eq!(pishock_cmd(Feel::Kick(KickStrength::Weak), &wild, false).secs(), 1);
+        assert_eq!(PiCmd::STOP.safe(), PiCmd::STOP);
     }
 
     #[test]
     fn pishock_spacing_and_shock_caps() {
-        let shock = PiCmd { op: PiOp::Shock, intensity: 10, secs: 1 };
+        let shock = PiCmd { op: PiOp::Shock, intensity: 10, ms: SHOCK_MS };
         let mut l = PiLimiter::default();
         assert_eq!(l.allow(shock, 30, 0).unwrap().op, PiOp::Shock);
         // Too soon for anything.

@@ -18,7 +18,7 @@
   import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, hasParam, syncLabel } from "../lib/params";
   import { humanDuration, week as weekOf } from "../lib/timeline";
   import { pregnancyFor } from "../lib/scope";
-  import type { HapticSettings, InstanceKind, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
+  import type { FoundShocker, HapticSettings, InstanceKind, ShockerLink, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
   import { INSTANCE_KINDS, OPEN_KINDS } from "../lib/safety";
   import { autoPrivacyReason, syncAutoPrivacy } from "../lib/autoPrivacy.svelte";
 
@@ -100,10 +100,47 @@
     "Pregnancy OSC is a fun app, not a safety device. It can send late, at the wrong time, or not at all, and it can break.\n\n" +
     "Follow PiShock's own safety guide. Don't use it if you have a heart condition or a pacemaker, never on your chest, neck or head, and stop if anything hurts.\n\n" +
     "Set limits on your share code at pishock.com too: they hold whatever the app sends.";
-  let pi = $state({ username: "", apikey: "", code: "", hasKey: false });
+  let pi = $state({ username: "", apikey: "", code: "", hasKey: false, usbShocker: null as number | null, token: "", hasToken: false, openshockShocker: "" });
+  let found = $state<FoundShocker[] | null>(null);
+  const LINKS: [ShockerLink, string, string][] = [
+    ["piShockWeb", "PiShock", "over the internet"],
+    ["piShockUsb", "PiShock USB", "hub plugged into this PC"],
+    ["openShock", "OpenShock", "over the internet"],
+  ];
+  function pickLink(l: ShockerLink) {
+    if (h.pishock.link === l) return;
+    // A new connection: shocks stay off until armed again.
+    api.armPishock(false).catch(errorToast);
+    h.pishock.link = l;
+    found = null;
+    piMsg = "";
+    commit();
+  }
+  async function findShockers() {
+    piBusy = true;
+    try {
+      if (h.pishock.link === "openShock" && pi.token.trim()) await api.savePishock({ openshockToken: pi.token });
+      found = await api.findShockers(h.pishock.link);
+      piMsg = found.length ? "" : "⚠️ No shockers found.";
+    } catch (e) {
+      piMsg = `⚠️ ${e}`;
+    } finally {
+      piBusy = false;
+    }
+  }
+  async function pickShocker(id: string) {
+    try {
+      await api.savePishock(h.pishock.link === "piShockUsb" ? { usbShocker: Number(id) } : { openshockShocker: id });
+      const v = await api.getPishock();
+      pi = { ...pi, ...v, token: "" };
+      piMsg = "Saved.";
+    } catch (e) {
+      errorToast(e);
+    }
+  }
   let piMsg = $state("");
   let piBusy = $state(false);
-  api.getPishock().then((v) => (pi = { ...v, apikey: "" })).catch(() => {});
+  api.getPishock().then((v) => (pi = { ...pi, ...v, apikey: "", token: "" })).catch(() => {});
   async function togglePi(on: boolean) {
     if (on && !h.pishock.warned) {
       const yes = await confirmAsk({ title: "Before you use PiShock ⚠️", text: PI_WARNING, ok: "I understand", danger: true });
@@ -118,7 +155,7 @@
   }
   async function savePi() {
     try {
-      await api.savePishock(pi.username, pi.apikey.trim() ? pi.apikey : null, pi.code);
+      await api.savePishock({ username: pi.username, code: pi.code, ...(pi.apikey.trim() ? { apikey: pi.apikey } : {}) });
       pi = { ...pi, hasKey: pi.hasKey || !!pi.apikey.trim(), apikey: "" };
       piMsg = "Saved.";
     } catch (e) {
@@ -978,17 +1015,43 @@
       </label>
       <div class="row"><button class="soft small" disabled={!status?.vrBuzzReady} onclick={() => api.testFeel(false).catch(errorToast)}>Test controllers</button></div>
     {/if}
-    <Toggle bind:checked={h.pishock.on} label="PiShock" hint="Vibrates for kicks. Shocks only for big moments, and only if you arm them." onchange={(on) => togglePi(on)} />
+    <Toggle bind:checked={h.pishock.on} label="Shocker (PiShock or OpenShock)" hint="Vibrates for kicks. Shocks only for big moments, and only if you arm them." onchange={(on) => togglePi(on)} />
     {#if h.pishock.on}
-      <span class="small warn">⚠️ At your own risk. The app isn't a safety device and can fail. <button class="link" onclick={() => confirmAsk({ title: "PiShock safety ⚠️", text: PI_WARNING, ok: "OK", cancel: null })}>Read the warning</button></span>
+      <span class="small warn">⚠️ At your own risk. The app isn't a safety device and can fail. <button class="link" onclick={() => confirmAsk({ title: "Shocker safety ⚠️", text: PI_WARNING, ok: "OK", cancel: null })}>Read the warning</button></span>
       <div class="field">
-        <strong>Your PiShock</strong>
-        <input bind:value={pi.username} placeholder="PiShock username" aria-label="PiShock username" autocomplete="off" />
-        <input bind:value={pi.apikey} type="password" placeholder={pi.hasKey ? "API key (saved)" : "API key"} aria-label="PiShock API key" autocomplete="off" />
-        <input bind:value={pi.code} placeholder="Share code" aria-label="PiShock share code" autocomplete="off" />
-        <span class="hint">From pishock.com: your API key under Account, a share code from the shocker's Share button. Kept on this PC only, never in backups.</span>
+        <strong>Connection</strong>
+        <div class="choices three">
+          {#each LINKS as [k, l, d] (k)}
+            <button class="opt" class:on={h.pishock.link === k} onclick={() => pickLink(k)}><strong>{l}</strong><span>{d}</span></button>
+          {/each}
+        </div>
+      </div>
+      <div class="field">
+        {#if h.pishock.link === "piShockWeb"}
+          <input bind:value={pi.username} placeholder="PiShock username" aria-label="PiShock username" autocomplete="off" />
+          <input bind:value={pi.apikey} type="password" placeholder={pi.hasKey ? "API key (saved)" : "API key"} aria-label="PiShock API key" autocomplete="off" />
+          <input bind:value={pi.code} placeholder="Share code" aria-label="PiShock share code" autocomplete="off" />
+          <span class="hint">From pishock.com: your API key under Account, a share code from the shocker's Share button. Its limits apply on top of the app's. Whole seconds only, so kicks are 1-second buzzes.</span>
+          <div class="row"><button class="soft small" onclick={savePi}>Save</button></div>
+        {:else if h.pishock.link === "piShockUsb"}
+          <span class="hint">Plug your PiShock hub into this PC by USB (it needs V3 firmware). No internet or account. The hub doesn't say whether a command worked, and share-code limits don't apply here: only the app's.</span>
+          <span class="small">{pi.usbShocker !== null ? `Shocker ${pi.usbShocker}` : "No shocker picked yet"}</span>
+          <div class="row"><button class="soft small" disabled={piBusy} onclick={findShockers}>Find shockers on the hub</button></div>
+        {:else}
+          <input bind:value={pi.token} type="password" placeholder={pi.hasToken ? "API token (saved)" : "API token"} aria-label="OpenShock API token" autocomplete="off" />
+          <span class="hint">From openshock.app: Settings, API tokens. Then find your shocker.</span>
+          <span class="small">{pi.openshockShocker ? `Shocker picked` : "No shocker picked yet"}</span>
+          <div class="row"><button class="soft small" disabled={piBusy || (!pi.token.trim() && !pi.hasToken)} onclick={findShockers}>Find my shockers</button></div>
+        {/if}
+        {#if found?.length}
+          <div class="choices">
+            {#each found as f (f.id)}
+              <button class="opt" class:on={String(pi.usbShocker) === f.id || pi.openshockShocker === f.id} onclick={() => pickShocker(f.id)}><strong>{f.name}</strong>{#if f.paused}<span>paused</span>{/if}</button>
+            {/each}
+          </div>
+        {/if}
+        <span class="hint">Kept on this PC only, never in backups.</span>
         <div class="row">
-          <button class="soft small" onclick={savePi}>Save</button>
           <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi("vibrate")}>Test vibrate</button>
           <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi("beep")}>Test beep</button>
         </div>
@@ -996,7 +1059,7 @@
       </div>
       <label class="field">Vibration: {h.pishock.vibrate}
         <input type="range" min="1" max="100" step="1" bind:value={h.pishock.vibrate} oninput={() => commit()} />
-        <span class="hint">A big kick. Smaller kicks are softer. At most one PiShock command every 3 seconds.</span>
+        <span class="hint">A big kick. Smaller kicks are softer and shorter. At most one command every 3 seconds.</span>
       </label>
       <div class="field">
         <strong>⚡ Shocks (big moments only)</strong>
@@ -1014,7 +1077,7 @@
           <div class="row"><button class="soft small danger" disabled={!status?.pishockReady || (!h.pishock.shockContractions && !h.pishock.shockMoments)} onclick={() => armShocks(true)}>Arm shocks</button></div>
         {/if}
       </div>
-      <span class="small muted">VRChat's Safe Mode (the panic button) stops everything here and disarms shocks.</span>
+      <span class="small muted">VRChat's Safe Mode (the panic button) stops everything here and disarms shocks. Disarming stops anything running too (USB and OpenShock).</span>
     {/if}
     {#if feelOn}
       <div class="field">

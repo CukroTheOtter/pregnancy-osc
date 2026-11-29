@@ -82,11 +82,13 @@ export const api = {
   showBellyHere: () => call<void>("show_belly_here"),
   /** Feel it: a test buzz on OGB (true) or the controllers (false). */
   testFeel: (ogb: boolean) => call<void>("test_feel", { ogb }),
-  /** PiShock's details (the key only as "saved"). */
-  getPishock: () => call<{ username: string; code: string; hasKey: boolean }>("get_pishock"),
-  /** apikey null keeps the saved one. */
-  savePishock: (username: string, apikey: string | null, code: string) => call<void>("save_pishock", { username, apikey, code }),
-  /** A 1-second vibrate or a beep (never a shock); PiShock's answer. */
+  /** The shocker's details (keys and tokens only as "saved"). */
+  getPishock: () => call<import("./types").ShockerAccount>("get_pishock"),
+  /** Only the fields that are set change. */
+  savePishock: (update: import("./types").ShockerAccountUpdate) => call<void>("save_pishock", { update }),
+  /** The shockers on the USB hub or the OpenShock account. */
+  findShockers: (link: import("./types").ShockerLink) => call<import("./types").FoundShocker[]>("find_shockers", { link }),
+  /** A short vibrate or a beep (never a shock) on the chosen connection; what it said. */
   testPishock: (op: "vibrate" | "beep") => call<string>("test_pishock", { op }),
   /** Arms or disarms shocks for this run only. */
   armPishock: (on: boolean) => call<void>("arm_pishock", { on }),

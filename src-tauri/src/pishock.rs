@@ -1,28 +1,37 @@
-//! PiShock (Settings > Feel it): the account details and a sender.
+//! The shocker (Settings > Feel it): PiShock over its web API, a PiShock hub
+//! plugged in by USB (its Serial API, no internet), or OpenShock's API.
 //!
-//! The details (username, API key, share code) live in `pishock.json` next to
-//! the save, never in the save itself, so backups, exports and Copy details
-//! never have them. The UI only ever gets the key back as "saved".
+//! The details (PiShock username, API key, share code; the USB shocker's id;
+//! OpenShock's token and shocker) live in `pishock.json` next to the save,
+//! never in the save itself, so backups, exports and Copy details never have
+//! them. The UI only ever gets keys back as "saved".
 //!
-//! Safety: every command is one PiShock operation with a fixed length (the
-//! device stops by itself, so the app closing or crashing can't leave it on).
-//! One at a time, never retried, and dropped if it would be late
+//! Safety: every command is one operation with a fixed length (the device
+//! stops by itself, so the app closing or crashing can't leave it on). One at
+//! a time on one thread, never retried, and dropped if it would be late
 //! (`PI_STALE_MS`). Limits are in `pregsys_core::haptics`; shocks need arming
-//! each run (`armed`, never saved) and VRChat's Safe Mode disarms them.
+//! each run (`armed`, never saved) and VRChat's Safe Mode disarms them and
+//! sends a stop (USB and OpenShock; PiShock's web API has none).
 
-use pregsys_core::haptics::{PiCmd, PiOp, PI_STALE_MS};
+use pregsys_core::haptics::{PiCmd, PiOp, ShockerLink, PI_STALE_MS};
 use pregsys_core::now_ms;
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Shown in the PiShock logs as who sent it.
+/// Shown in PiShock's and OpenShock's logs as who sent it.
 const NAME: &str = "PregnancyOSC";
-const URL: &str = "https://do.pishock.com/api/apioperate/";
+const PISHOCK_URL: &str = "https://do.pishock.com/api/apioperate/";
+const OPENSHOCK_API: &str = "https://api.openshock.app";
 const FILE: &str = "pishock.json";
+/// PiShock hubs on USB (VID, PIDs from PiShock's Serial API docs: Next, Lite).
+const USB_VID: u16 = 0x1A86;
+const USB_PIDS: [u16; 2] = [0x7523, 0x55D4];
+const USB_BAUD: u32 = 115_200;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -30,31 +39,73 @@ pub struct Account {
     pub username: String,
     pub apikey: String,
     pub code: String,
+    /// PiShock USB: the shocker's id on the hub.
+    pub usb_shocker: Option<u32>,
+    pub openshock_token: String,
+    /// OpenShock: the shocker's id (a UUID).
+    pub openshock_shocker: String,
 }
 
 impl Account {
-    fn ready(&self) -> bool {
-        !self.username.trim().is_empty() && !self.apikey.trim().is_empty() && !self.code.trim().is_empty()
+    fn ready(&self, link: ShockerLink) -> bool {
+        let filled = |s: &str| !s.trim().is_empty();
+        match link {
+            ShockerLink::PiShockWeb => filled(&self.username) && filled(&self.apikey) && filled(&self.code),
+            ShockerLink::PiShockUsb => self.usb_shocker.is_some(),
+            ShockerLink::OpenShock => filled(&self.openshock_token) && filled(&self.openshock_shocker),
+        }
     }
 }
 
-/// What the UI sees (never the key).
+/// What the UI sees (never a key or token).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountView {
     pub username: String,
     pub code: String,
     pub has_key: bool,
+    pub usb_shocker: Option<u32>,
+    pub has_token: bool,
+    pub openshock_shocker: String,
+}
+
+/// A change from the UI: only the fields that are set change.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AccountUpdate {
+    pub username: Option<String>,
+    pub apikey: Option<String>,
+    pub code: Option<String>,
+    pub usb_shocker: Option<u32>,
+    pub openshock_token: Option<String>,
+    pub openshock_shocker: Option<String>,
+}
+
+/// A shocker found on the hub (USB) or the OpenShock account.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundShocker {
+    pub id: String,
+    pub name: String,
+    pub paused: bool,
+}
+
+enum Job {
+    /// From the engine: (command, when it was made).
+    Send(PiCmd, ShockerLink, i64),
+    /// The test buttons: send now and answer.
+    Now(PiCmd, ShockerLink, Sender<Result<String, String>>),
+    Find(ShockerLink, Sender<Result<Vec<FoundShocker>, String>>),
 }
 
 pub struct PiShock {
     account: Mutex<Account>,
     /// None: --no-save (kept in memory only).
     path: Option<PathBuf>,
-    tx: Mutex<Sender<(PiCmd, i64)>>,
+    tx: Mutex<Sender<Job>>,
     /// Shocks are armed for this run (Settings > Feel it). Never saved.
     pub armed: AtomicBool,
-    /// The last thing PiShock said (or why it couldn't be reached).
+    /// The last thing the shocker's service said (or why it couldn't be reached).
     pub last: Mutex<Option<String>>,
 }
 
@@ -62,7 +113,7 @@ impl PiShock {
     pub fn new(dir: PathBuf, read_only: bool) -> std::sync::Arc<Self> {
         let path = dir.join(FILE);
         let account = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let (tx, rx) = channel::<(PiCmd, i64)>();
+        let (tx, rx) = channel::<Job>();
         let me = std::sync::Arc::new(Self {
             account: Mutex::new(account),
             path: (!read_only).then_some(path),
@@ -71,20 +122,32 @@ impl PiShock {
             last: Mutex::new(None),
         });
         let weak = std::sync::Arc::downgrade(&me);
-        let _ = std::thread::Builder::new().name("pishock".into()).spawn(move || {
-            while let Ok((cmd, at)) = rx.recv() {
+        let _ = std::thread::Builder::new().name("shocker".into()).spawn(move || {
+            let mut usb = Usb::default();
+            while let Ok(job) = rx.recv() {
                 let Some(me) = weak.upgrade() else { return };
-                // Late (the last one was slow): skip it, never fire out of time.
-                if now_ms() - at > PI_STALE_MS {
-                    log::info!("PiShock: skipped a late {:?}", cmd.op);
-                    continue;
-                }
                 let account = me.account.lock().unwrap().clone();
-                let result = operate(&account, cmd);
-                if let Err(e) = &result {
-                    log::warn!("PiShock: {e}");
+                match job {
+                    Job::Send(cmd, link, at) => {
+                        // Late (the last one was slow): skip it, never fire out of time.
+                        // A stop is never late.
+                        if cmd.op != PiOp::Stop && now_ms() - at > PI_STALE_MS {
+                            log::info!("Shocker: skipped a late {:?}", cmd.op);
+                            continue;
+                        }
+                        let result = operate(&account, link, cmd, &mut usb);
+                        if let Err(e) = &result {
+                            log::warn!("Shocker: {e}");
+                        }
+                        *me.last.lock().unwrap() = Some(result.unwrap_or_else(|e| e));
+                    }
+                    Job::Now(cmd, link, reply) => {
+                        let _ = reply.send(operate(&account, link, cmd, &mut usb));
+                    }
+                    Job::Find(link, reply) => {
+                        let _ = reply.send(find(&account, link, &mut usb));
+                    }
                 }
-                *me.last.lock().unwrap() = Some(result.unwrap_or_else(|e| e));
             }
         });
         me
@@ -92,68 +155,129 @@ impl PiShock {
 
     pub fn view(&self) -> AccountView {
         let a = self.account.lock().unwrap();
-        AccountView { username: a.username.clone(), code: a.code.clone(), has_key: !a.apikey.is_empty() }
+        AccountView {
+            username: a.username.clone(),
+            code: a.code.clone(),
+            has_key: !a.apikey.is_empty(),
+            usb_shocker: a.usb_shocker,
+            has_token: !a.openshock_token.is_empty(),
+            openshock_shocker: a.openshock_shocker.clone(),
+        }
     }
 
-    pub fn ready(&self) -> bool {
-        self.account.lock().unwrap().ready()
+    pub fn ready(&self, link: ShockerLink) -> bool {
+        self.account.lock().unwrap().ready(link)
     }
 
-    /// Saves the details. `apikey` None keeps the saved one.
-    pub fn save(&self, username: String, apikey: Option<String>, code: String) -> Result<(), String> {
+    /// Saves the details that are set in `u`.
+    pub fn save(&self, u: AccountUpdate) -> Result<(), String> {
         let a = {
             let mut a = self.account.lock().unwrap();
-            a.username = username.trim().to_string();
-            a.code = code.trim().to_string();
-            if let Some(k) = apikey {
-                a.apikey = k.trim().to_string();
+            let t = |s: String| s.trim().to_string();
+            if let Some(v) = u.username {
+                a.username = t(v);
+            }
+            if let Some(v) = u.apikey {
+                a.apikey = t(v);
+            }
+            if let Some(v) = u.code {
+                a.code = t(v);
+            }
+            if let Some(v) = u.usb_shocker {
+                a.usb_shocker = Some(v);
+            }
+            if let Some(v) = u.openshock_token {
+                a.openshock_token = t(v);
+            }
+            if let Some(v) = u.openshock_shocker {
+                a.openshock_shocker = t(v);
             }
             a.clone()
         };
         if let Some(p) = &self.path {
             let text = serde_json::to_string_pretty(&a).map_err(|e| e.to_string())?;
-            std::fs::write(p, text).map_err(|e| format!("Couldn't save the PiShock details: {e}"))?;
+            std::fs::write(p, text).map_err(|e| format!("Couldn't save the shocker details: {e}"))?;
         }
         Ok(())
     }
 
     /// Queues a command (already through the limits).
-    pub fn send(&self, cmd: PiCmd) {
-        let _ = self.tx.lock().unwrap().send((cmd.safe(), now_ms()));
+    pub fn send(&self, cmd: PiCmd, link: ShockerLink) {
+        let _ = self.tx.lock().unwrap().send(Job::Send(cmd.safe(), link, now_ms()));
     }
 
-    /// Sends right away and waits for PiShock's answer (the test buttons).
-    pub fn operate_now(&self, cmd: PiCmd) -> Result<String, String> {
-        let account = self.account.lock().unwrap().clone();
-        operate(&account, cmd.safe())
+    /// Stops whatever is running, right away (USB and OpenShock).
+    pub fn stop(&self, link: ShockerLink) {
+        if link != ShockerLink::PiShockWeb {
+            let _ = self.tx.lock().unwrap().send(Job::Send(PiCmd::STOP, link, now_ms()));
+        }
+    }
+
+    /// Sends right away and waits for the answer (the test buttons).
+    pub fn operate_now(&self, cmd: PiCmd, link: ShockerLink) -> Result<String, String> {
+        let (tx, rx) = channel();
+        self.tx.lock().unwrap().send(Job::Now(cmd.safe(), link, tx)).map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "No answer in time.".to_string())?
+    }
+
+    /// The shockers on the USB hub or the OpenShock account.
+    pub fn find(&self, link: ShockerLink) -> Result<Vec<FoundShocker>, String> {
+        let (tx, rx) = channel();
+        self.tx.lock().unwrap().send(Job::Find(link, tx)).map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "No answer in time.".to_string())?
     }
 }
 
-/// One operation through PiShock's HTTP API.
-fn operate(a: &Account, cmd: PiCmd) -> Result<String, String> {
-    if !a.ready() {
-        return Err("Fill in your PiShock username, API key and share code first.".into());
+fn operate(a: &Account, link: ShockerLink, cmd: PiCmd, usb: &mut Usb) -> Result<String, String> {
+    if !a.ready(link) {
+        return Err(match link {
+            ShockerLink::PiShockWeb => "Fill in your PiShock username, API key and share code first.",
+            ShockerLink::PiShockUsb => "Find your shocker on the hub first.",
+            ShockerLink::OpenShock => "Fill in your OpenShock API token and pick a shocker first.",
+        }
+        .into());
     }
     let cmd = cmd.safe();
+    match link {
+        ShockerLink::PiShockWeb => pishock_web(a, cmd),
+        ShockerLink::PiShockUsb => usb.operate(a.usb_shocker.unwrap_or_default(), cmd),
+        ShockerLink::OpenShock => openshock(a, cmd),
+    }
+}
+
+fn find(a: &Account, link: ShockerLink, usb: &mut Usb) -> Result<Vec<FoundShocker>, String> {
+    match link {
+        ShockerLink::PiShockWeb => Err("PiShock's web API uses a share code instead.".into()),
+        ShockerLink::PiShockUsb => usb.shockers(),
+        ShockerLink::OpenShock => openshock_shockers(a),
+    }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(5)))
+        .http_status_as_error(false)
+        .user_agent(concat!("PregnancyOSC/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+/// One operation through PiShock's web API (whole seconds; no stop).
+fn pishock_web(a: &Account, cmd: PiCmd) -> Result<String, String> {
+    let Some(op) = cmd.op.web_code() else { return Ok("PiShock's web API has no stop: it ends by itself.".into()) };
     let mut body = serde_json::json!({
         "Username": a.username,
         "Apikey": a.apikey,
         "Code": a.code,
         "Name": NAME,
-        "Op": cmd.op.code(),
-        "Duration": cmd.secs,
+        "Op": op,
+        "Duration": cmd.secs(),
     });
     if cmd.op != PiOp::Beep {
         body["Intensity"] = cmd.intensity.into();
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(5)))
-        .http_status_as_error(false)
-        .user_agent(concat!("PregnancyOSC/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
-    let text = agent
-        .post(URL)
+    let text = agent()
+        .post(PISHOCK_URL)
         .header("Content-Type", "application/json")
         .send(body.to_string())
         .map_err(|e| format!("Couldn't reach PiShock: {e}"))?
@@ -162,4 +286,202 @@ fn operate(a: &Account, cmd: PiCmd) -> Result<String, String> {
         .map_err(|e| format!("Couldn't read PiShock's answer: {e}"))?;
     let text = text.trim().to_string();
     if text.to_lowercase().contains("succeeded") { Ok(text) } else { Err(if text.is_empty() { "PiShock didn't answer.".into() } else { text }) }
+}
+
+/// One control through OpenShock's API (`POST /2/shockers/control`).
+fn openshock(a: &Account, cmd: PiCmd) -> Result<String, String> {
+    let body = serde_json::json!({
+        "shocks": [{
+            "id": a.openshock_shocker,
+            "type": cmd.op.openshock_name(),
+            "intensity": cmd.intensity,
+            "duration": cmd.ms.max(pregsys_core::haptics::MIN_MS),
+            "exclusive": false,
+        }],
+        "customName": NAME,
+    });
+    let mut res = agent()
+        .post(format!("{OPENSHOCK_API}/2/shockers/control"))
+        .header("OpenShockToken", &a.openshock_token)
+        .header("Open-Shock-Token", &a.openshock_token)
+        .header("Content-Type", "application/json")
+        .send(body.to_string())
+        .map_err(|e| format!("Couldn't reach OpenShock: {e}"))?;
+    let status = res.status().as_u16();
+    let text = res.body_mut().read_to_string().unwrap_or_default();
+    if (200..300).contains(&status) { Ok("OpenShock: sent.".into()) } else { Err(format!("OpenShock said {status}: {}", short(&text))) }
+}
+
+/// The shockers on the OpenShock account (`GET /1/shockers/own`).
+fn openshock_shockers(a: &Account) -> Result<Vec<FoundShocker>, String> {
+    if a.openshock_token.trim().is_empty() {
+        return Err("Fill in your OpenShock API token first.".into());
+    }
+    let mut res = agent()
+        .get(format!("{OPENSHOCK_API}/1/shockers/own"))
+        .header("OpenShockToken", &a.openshock_token)
+        .header("Open-Shock-Token", &a.openshock_token)
+        .call()
+        .map_err(|e| format!("Couldn't reach OpenShock: {e}"))?;
+    let status = res.status().as_u16();
+    let text = res.body_mut().read_to_string().unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(format!("OpenShock said {status}: {}", short(&text)));
+    }
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for hub in json["data"].as_array().into_iter().flatten() {
+        let hub_name = hub["name"].as_str().unwrap_or("Hub");
+        for s in hub["shockers"].as_array().into_iter().flatten() {
+            let Some(id) = s["id"].as_str() else { continue };
+            out.push(FoundShocker {
+                id: id.to_string(),
+                name: format!("{hub_name}: {}", s["name"].as_str().unwrap_or("Shocker")),
+                paused: s["isPaused"].as_bool().unwrap_or(false),
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn short(s: &str) -> String {
+    let s = s.trim();
+    if s.chars().count() > 160 { format!("{}…", s.chars().take(160).collect::<String>()) } else { s.to_string() }
+}
+
+/// A PiShock hub on USB, kept open between commands (opening a port can
+/// restart some hubs, so it's opened once and again only after an error).
+#[derive(Default)]
+struct Usb {
+    port: Option<Box<dyn serialport::SerialPort>>,
+}
+
+impl Usb {
+    fn find_port() -> Result<String, String> {
+        let ports = serialport::available_ports().map_err(|e| format!("Couldn't list USB ports: {e}"))?;
+        ports
+            .into_iter()
+            .find(|p| matches!(&p.port_type, serialport::SerialPortType::UsbPort(u) if u.vid == USB_VID && USB_PIDS.contains(&u.pid)))
+            .map(|p| p.port_name)
+            .ok_or_else(|| "No PiShock hub found on USB. Plug it in, and close anything else using it.".into())
+    }
+
+    fn port(&mut self) -> Result<&mut Box<dyn serialport::SerialPort>, String> {
+        if self.port.is_none() {
+            let name = Self::find_port()?;
+            let mut p = serialport::new(&name, USB_BAUD)
+                .timeout(Duration::from_millis(200))
+                .open()
+                .map_err(|e| format!("Couldn't open the hub on {name}: {e}"))?;
+            // Don't hold the hub in reset.
+            let _ = p.write_data_terminal_ready(false);
+            let _ = p.write_request_to_send(false);
+            self.port = Some(p);
+        }
+        Ok(self.port.as_mut().unwrap())
+    }
+
+    fn write_line(&mut self, json: &serde_json::Value) -> Result<(), String> {
+        let line = format!("{json}\n");
+        let r = self.port().and_then(|p| p.write_all(line.as_bytes()).and_then(|_| p.flush()).map_err(|e| e.to_string()));
+        if r.is_err() {
+            self.port = None; // open again next time
+        }
+        r.map_err(|e| format!("Couldn't talk to the hub: {e}"))
+    }
+
+    /// One operation; the hub sends no answer, so "sent" is all we know.
+    fn operate(&mut self, id: u32, cmd: PiCmd) -> Result<String, String> {
+        let mut value = serde_json::json!({ "id": id, "op": cmd.op.usb_name(), "duration": if cmd.op == PiOp::Stop { 0 } else { cmd.ms } });
+        if matches!(cmd.op, PiOp::Shock | PiOp::Vibrate) {
+            value["intensity"] = cmd.intensity.into();
+        }
+        self.write_line(&serde_json::json!({ "cmd": "operate", "value": value }))?;
+        Ok("Sent to the hub over USB.".into())
+    }
+
+    /// Asks the hub for its info (`TERMINALINFO:`) and reads its shockers.
+    fn shockers(&mut self) -> Result<Vec<FoundShocker>, String> {
+        let port = self.port()?;
+        let _ = port.clear(serialport::ClearBuffer::Input);
+        self.write_line(&serde_json::json!({ "cmd": "info" }))?;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while Instant::now() < deadline {
+            let port = self.port()?;
+            match port.read(&mut chunk) {
+                Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e) => {
+                    self.port = None;
+                    return Err(format!("Couldn't read from the hub: {e}"));
+                }
+            }
+            if let Some(found) = parse_terminal_info(&String::from_utf8_lossy(&buf)) {
+                return Ok(found);
+            }
+        }
+        Err("The hub didn't answer. Check it's a PiShock with V3 firmware.".into())
+    }
+}
+
+/// The shockers in a hub's `TERMINALINFO:` line (None until a whole one has arrived).
+fn parse_terminal_info(text: &str) -> Option<Vec<FoundShocker>> {
+    let start = text.find("TERMINALINFO:")? + "TERMINALINFO:".len();
+    let rest = &text[start..];
+    // The JSON object: up to its matching closing brace.
+    let open = rest.find('{')?;
+    let mut depth = 0;
+    let mut end = None;
+    for (i, c) in rest[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(open + i + 1);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let json: serde_json::Value = serde_json::from_str(&rest[open..end?]).ok()?;
+    Some(
+        json["shockers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                let id = s["id"].as_u64()?;
+                Some(FoundShocker { id: id.to_string(), name: format!("Shocker {id}"), paused: s["paused"].as_bool().unwrap_or(false) })
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_hubs_shockers() {
+        let text = "boot...\nTERMINALINFO: {\"version\":\"3.1\",\"type\":4,\"clientId\":621,\"shockers\":[{\"id\":420,\"type\":1,\"paused\":false},{\"id\":7,\"type\":0,\"paused\":true}],\"networks\":[]}\n";
+        let found = parse_terminal_info(text).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!((found[0].id.as_str(), found[1].paused), ("420", true));
+        // Half a line: wait for the rest.
+        assert!(parse_terminal_info("TERMINALINFO: {\"shockers\":[{\"id\":4").is_none());
+        assert!(parse_terminal_info("nothing here").is_none());
+    }
+
+    #[test]
+    fn each_link_needs_its_own_details() {
+        let a = Account { usb_shocker: Some(420), ..Default::default() };
+        assert!(a.ready(ShockerLink::PiShockUsb));
+        assert!(!a.ready(ShockerLink::PiShockWeb));
+        assert!(!a.ready(ShockerLink::OpenShock));
+    }
 }

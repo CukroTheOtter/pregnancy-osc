@@ -46,35 +46,50 @@ pub fn test_feel(s: S, ogb: bool) {
     s.send(EngineCmd::TestFeel(ogb));
 }
 
-/// PiShock's details (never the key: only whether one is saved).
+/// The shocker's details (never a key or token: only whether one is saved).
 #[tauri::command]
 pub fn get_pishock(s: S) -> crate::pishock::AccountView {
     s.pishock.view()
 }
 
-/// Saves PiShock's details (`apikey` None keeps the saved key).
+/// Saves the shocker's details (only the fields that are set change).
 #[tauri::command]
-pub fn save_pishock(s: S, username: String, apikey: Option<String>, code: String) -> R<()> {
-    s.pishock.save(username, apikey, code)
+pub fn save_pishock(s: S, update: crate::pishock::AccountUpdate) -> R<()> {
+    s.pishock.save(update)
 }
 
-/// Test buttons: a 1-second vibrate or a beep, never a shock. Returns PiShock's answer.
+/// The shockers on the USB hub or the OpenShock account.
+#[tauri::command]
+pub async fn find_shockers(s: S<'_>, link: pregsys_core::haptics::ShockerLink) -> R<Vec<crate::pishock::FoundShocker>> {
+    let pi = s.pishock.clone();
+    tauri::async_runtime::spawn_blocking(move || pi.find(link)).await.map_err(|e| e.to_string())?
+}
+
+/// Test buttons: a short vibrate or a beep on the chosen connection, never a
+/// shock. Returns what the service said.
 #[tauri::command]
 pub async fn test_pishock(s: S<'_>, op: pregsys_core::haptics::PiOp) -> R<String> {
     use pregsys_core::haptics::{PiCmd, PiOp};
     if op == PiOp::Shock {
         return Err("The app never sends a test shock.".into());
     }
-    let intensity = s.data.lock().unwrap().settings.haptics.pishock.vibrate;
+    let (intensity, link) = {
+        let d = s.data.lock().unwrap();
+        (d.settings.haptics.pishock.vibrate, d.settings.haptics.pishock.link)
+    };
     let pi = s.pishock.clone();
-    tauri::async_runtime::spawn_blocking(move || pi.operate_now(PiCmd { op, intensity, secs: 1 })).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || pi.operate_now(PiCmd { op, intensity, ms: 1_000 }, link)).await.map_err(|e| e.to_string())?
 }
 
-/// Arms (or disarms) shocks for this run only.
+/// Arms (or disarms) shocks for this run only. Disarming also stops anything running.
 #[tauri::command]
 pub fn arm_pishock(s: S, on: bool) {
     s.pishock.armed.store(on, std::sync::atomic::Ordering::SeqCst);
-    log::info!("PiShock: shocks {}", if on { "armed" } else { "disarmed" });
+    if !on {
+        let link = s.data.lock().unwrap().settings.haptics.pishock.link;
+        s.pishock.stop(link);
+    }
+    log::info!("Shocker: shocks {}", if on { "armed" } else { "disarmed" });
 }
 
 /// Shows the belly in this instance only (Settings > Safety hides it here).

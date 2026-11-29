@@ -264,6 +264,7 @@ pub fn run() {
             commands::get_pishock,
             commands::save_pishock,
             commands::test_pishock,
+            commands::find_shockers,
             commands::arm_pishock,
             commands::open_system_page,
             commands::open_feedback_page,
