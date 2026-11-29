@@ -2,9 +2,11 @@
 //! plugged in by USB (its Serial API, no internet), or OpenShock's API.
 //!
 //! The details (PiShock username, API key, share code; the USB shocker's id;
-//! OpenShock's token and shocker) live in `pishock.json` next to the save,
-//! never in the save itself, so backups, exports and Copy details never have
-//! them. The UI only ever gets keys back as "saved".
+//! OpenShock's token and shocker) live in `shocker.dat` next to the save,
+//! encrypted with Windows' DPAPI (only your Windows account on this PC can
+//! read it), never in the save itself, so backups, exports and Copy details
+//! never have them. An older plain `pishock.json` is moved into it and
+//! deleted. The UI only ever gets keys back as "saved".
 //!
 //! Safety: every command is one operation with a fixed length (the device
 //! stops by itself, so the app closing or crashing can't leave it on). One at
@@ -27,7 +29,10 @@ use std::time::{Duration, Instant};
 const NAME: &str = "PregnancyOSC";
 const PISHOCK_URL: &str = "https://do.pishock.com/api/apioperate/";
 const OPENSHOCK_API: &str = "https://api.openshock.app";
-const FILE: &str = "pishock.json";
+/// The encrypted details.
+const FILE: &str = "shocker.dat";
+/// Where an earlier version kept them in plain text (moved into `FILE`, then deleted).
+const OLD_FILE: &str = "pishock.json";
 /// PiShock hubs on USB (VID, PIDs from PiShock's Serial API docs: Next, Lite).
 const USB_VID: u16 = 0x1A86;
 const USB_PIDS: [u16; 2] = [0x7523, 0x55D4];
@@ -112,7 +117,14 @@ pub struct PiShock {
 impl PiShock {
     pub fn new(dir: PathBuf, read_only: bool) -> std::sync::Arc<Self> {
         let path = dir.join(FILE);
-        let account = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let old = dir.join(OLD_FILE);
+        let plain_old = std::fs::read_to_string(&old).ok().and_then(|t| serde_json::from_str::<Account>(&t).ok());
+        let account = std::fs::read(&path)
+            .ok()
+            .and_then(|b| crypt::unprotect(&b).map_err(|e| log::warn!("Shocker: couldn't read the saved details: {e}")).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .or_else(|| plain_old.clone())
+            .unwrap_or_default();
         let (tx, rx) = channel::<Job>();
         let me = std::sync::Arc::new(Self {
             account: Mutex::new(account),
@@ -121,6 +133,11 @@ impl PiShock {
             armed: AtomicBool::new(false),
             last: Mutex::new(None),
         });
+        // An older plain-text file: encrypt it, then delete it.
+        if plain_old.is_some() && !read_only && me.write().is_ok() {
+            let _ = std::fs::remove_file(&old);
+            log::info!("Shocker: moved the details into the encrypted file");
+        }
         let weak = std::sync::Arc::downgrade(&me);
         let _ = std::thread::Builder::new().name("shocker".into()).spawn(move || {
             let mut usb = Usb::default();
@@ -194,11 +211,17 @@ impl PiShock {
             }
             a.clone()
         };
-        if let Some(p) = &self.path {
-            let text = serde_json::to_string_pretty(&a).map_err(|e| e.to_string())?;
-            std::fs::write(p, text).map_err(|e| format!("Couldn't save the shocker details: {e}"))?;
-        }
-        Ok(())
+        drop(a);
+        self.write()
+    }
+
+    /// Writes the details, encrypted (nothing with --no-save).
+    fn write(&self) -> Result<(), String> {
+        let Some(p) = &self.path else { return Ok(()) };
+        let a = self.account.lock().unwrap().clone();
+        let plain = serde_json::to_vec(&a).map_err(|e| e.to_string())?;
+        let sealed = crypt::protect(&plain).map_err(|e| format!("Couldn't encrypt the shocker details: {e}"))?;
+        std::fs::write(p, sealed).map_err(|e| format!("Couldn't save the shocker details: {e}"))
     }
 
     /// Queues a command (already through the limits).
@@ -302,46 +325,70 @@ fn openshock(a: &Account, cmd: PiCmd) -> Result<String, String> {
     });
     let mut res = agent()
         .post(format!("{OPENSHOCK_API}/2/shockers/control"))
-        .header("OpenShockToken", &a.openshock_token)
         .header("Open-Shock-Token", &a.openshock_token)
         .header("Content-Type", "application/json")
         .send(body.to_string())
         .map_err(|e| format!("Couldn't reach OpenShock: {e}"))?;
     let status = res.status().as_u16();
     let text = res.body_mut().read_to_string().unwrap_or_default();
-    if (200..300).contains(&status) { Ok("OpenShock: sent.".into()) } else { Err(format!("OpenShock said {status}: {}", short(&text))) }
+    match status {
+        200..=299 => Ok("OpenShock: sent.".into()),
+        401 => Err("OpenShock didn't accept that API token. Check it at openshock.app (Settings, API tokens).".into()),
+        _ => Err(format!("OpenShock said {status}: {}", short(&text))),
+    }
 }
 
-/// The shockers on the OpenShock account (`GET /1/shockers/own`).
+/// The shockers on the OpenShock account: your own and ones shared with you.
 fn openshock_shockers(a: &Account) -> Result<Vec<FoundShocker>, String> {
     if a.openshock_token.trim().is_empty() {
         return Err("Fill in your OpenShock API token first.".into());
     }
-    let mut res = agent()
-        .get(format!("{OPENSHOCK_API}/1/shockers/own"))
-        .header("OpenShockToken", &a.openshock_token)
-        .header("Open-Shock-Token", &a.openshock_token)
-        .call()
-        .map_err(|e| format!("Couldn't reach OpenShock: {e}"))?;
-    let status = res.status().as_u16();
-    let text = res.body_mut().read_to_string().unwrap_or_default();
-    if !(200..300).contains(&status) {
-        return Err(format!("OpenShock said {status}: {}", short(&text)));
-    }
-    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    for hub in json["data"].as_array().into_iter().flatten() {
-        let hub_name = hub["name"].as_str().unwrap_or("Hub");
-        for s in hub["shockers"].as_array().into_iter().flatten() {
-            let Some(id) = s["id"].as_str() else { continue };
-            out.push(FoundShocker {
-                id: id.to_string(),
-                name: format!("{hub_name}: {}", s["name"].as_str().unwrap_or("Shocker")),
-                paused: s["isPaused"].as_bool().unwrap_or(false),
-            });
+    let mut out: Vec<FoundShocker> = Vec::new();
+    for endpoint in ["/1/shockers/own", "/1/shockers/shared"] {
+        let mut res = agent()
+            .get(format!("{OPENSHOCK_API}{endpoint}"))
+            .header("Open-Shock-Token", &a.openshock_token)
+            .call()
+            .map_err(|e| format!("Couldn't reach OpenShock: {e}"))?;
+        let status = res.status().as_u16();
+        let text = res.body_mut().read_to_string().unwrap_or_default();
+        if !(200..300).contains(&status) {
+            return Err(if status == 401 { "OpenShock didn't accept that API token. Check it at openshock.app (Settings, API tokens).".into() } else { format!("OpenShock said {status}: {}", short(&text)) });
         }
+        let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        collect_shockers(json.get("data").unwrap_or(&json), "", &mut out);
     }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|s| seen.insert(s.id.clone()));
     Ok(out)
+}
+
+/// Every `shockers` list anywhere in OpenShock's answer (own and shared
+/// answers are laid out differently), named after what holds them.
+fn collect_shockers(v: &serde_json::Value, holder: &str, out: &mut Vec<FoundShocker>) {
+    match v {
+        serde_json::Value::Object(o) => {
+            let name = o.get("name").and_then(|n| n.as_str()).unwrap_or(holder);
+            if let Some(list) = o.get("shockers").and_then(|l| l.as_array()) {
+                for s in list {
+                    let Some(id) = s["id"].as_str().filter(|i| !i.trim().is_empty()) else { continue };
+                    let own = s["name"].as_str().unwrap_or("Shocker");
+                    out.push(FoundShocker {
+                        id: id.to_string(),
+                        name: if name.is_empty() { own.to_string() } else { format!("{name}: {own}") },
+                        paused: s["isPaused"].as_bool().unwrap_or(false),
+                    });
+                }
+            }
+            for (k, child) in o {
+                if k != "shockers" {
+                    collect_shockers(child, name, out);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|i| collect_shockers(i, holder, out)),
+        _ => {}
+    }
 }
 
 fn short(s: &str) -> String {
@@ -462,6 +509,52 @@ fn parse_terminal_info(text: &str) -> Option<Vec<FoundShocker>> {
     )
 }
 
+/// Windows' DPAPI: only this Windows account (on this PC) can decrypt.
+#[cfg(windows)]
+mod crypt {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+
+    /// Mixed in, so other apps' DPAPI calls can't open it by accident.
+    const ENTROPY: &[u8] = b"PregnancyOSC shocker details";
+
+    fn blob(b: &[u8]) -> CRYPT_INTEGER_BLOB {
+        CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as *mut u8 }
+    }
+
+    fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+        let v = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize) }.to_vec();
+        unsafe { LocalFree(out.pbData as _) };
+        v
+    }
+
+    pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+        let (input, entropy) = (blob(plain), blob(ENTROPY));
+        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        let ok = unsafe { CryptProtectData(&input, std::ptr::null(), &entropy, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
+        if ok == 0 { Err(std::io::Error::last_os_error().to_string()) } else { Ok(take(out)) }
+    }
+
+    pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {
+        let (input, entropy) = (blob(sealed), blob(ENTROPY));
+        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        let ok = unsafe { CryptUnprotectData(&input, std::ptr::null_mut(), &entropy, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
+        if ok == 0 { Err(std::io::Error::last_os_error().to_string()) } else { Ok(take(out)) }
+    }
+}
+
+/// Elsewhere there's no DPAPI: refuse to save rather than write plain text.
+#[cfg(not(windows))]
+mod crypt {
+    pub fn protect(_: &[u8]) -> Result<Vec<u8>, String> {
+        Err("saving them encrypted only works on Windows so far".into())
+    }
+
+    pub fn unprotect(_: &[u8]) -> Result<Vec<u8>, String> {
+        Err("encrypted details only work on Windows so far".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,6 +568,27 @@ mod tests {
         // Half a line: wait for the rest.
         assert!(parse_terminal_info("TERMINALINFO: {\"shockers\":[{\"id\":4").is_none());
         assert!(parse_terminal_info("nothing here").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn details_are_encrypted_and_come_back() {
+        let plain = br#"{"apikey":"secret-key-123"}"#;
+        let sealed = crypt::protect(plain).unwrap();
+        assert!(!sealed.windows(b"secret-key-123".len()).any(|w| w == b"secret-key-123"), "no plain text on disk");
+        assert_eq!(crypt::unprotect(&sealed).unwrap(), plain);
+        assert!(crypt::unprotect(b"not sealed").is_err());
+    }
+
+    #[test]
+    fn finds_own_and_shared_openshock_shockers() {
+        let own = serde_json::json!([{ "id": "hub1", "name": "Desk hub", "shockers": [{ "id": "s1", "name": "Left", "isPaused": false }] }]);
+        let shared = serde_json::json!([{ "id": "u2", "name": "Friend", "devices": [{ "id": "hub2", "name": "Their hub", "shockers": [{ "id": "s2", "name": "Main", "isPaused": true }] }] }]);
+        let mut out = Vec::new();
+        collect_shockers(&own, "", &mut out);
+        collect_shockers(&shared, "", &mut out);
+        assert_eq!(out.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect::<Vec<_>>(), vec![("s1", "Desk hub: Left"), ("s2", "Their hub: Main")]);
+        assert!(out[1].paused);
     }
 
     #[test]
