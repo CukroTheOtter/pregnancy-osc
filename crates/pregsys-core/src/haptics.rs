@@ -25,6 +25,8 @@ pub enum Hand {
 pub struct HapticSettings {
     /// Send to OGB (OscGoesBrrr), for toys.
     pub ogb: bool,
+    /// You've read the toys' safety warning.
+    pub ogb_warned: bool,
     /// 0 to 1: scales what OGB gets.
     pub ogb_strength: f32,
     /// Buzz SteamVR controllers.
@@ -44,6 +46,7 @@ impl Default for HapticSettings {
     fn default() -> Self {
         Self {
             ogb: false,
+            ogb_warned: false,
             ogb_strength: 1.0,
             controllers: false,
             controller_strength: 0.6,

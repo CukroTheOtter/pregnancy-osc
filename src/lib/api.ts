@@ -88,8 +88,13 @@ export const api = {
   savePishock: (update: import("./types").ShockerAccountUpdate) => call<void>("save_pishock", { update }),
   /** The shockers on the USB hub or the OpenShock account. */
   findShockers: (link: import("./types").ShockerLink) => call<import("./types").FoundShocker[]>("find_shockers", { link }),
-  /** A short vibrate or a beep (never a shock) on the chosen connection; what it said. */
-  testPishock: (op: "vibrate" | "beep") => call<string>("test_pishock", { op }),
+  /** A short vibrate or a beep (never a shock) on one shocker; what it said. */
+  testPishock: (key: string, op: "vibrate" | "beep") => call<string>("test_pishock", { key, op }),
+  /** Adds a shocker (share code, hub id or OpenShock id); its key. */
+  addShocker: (link: import("./types").ShockerLink, target: string, name: string) => call<string>("add_shocker", { link, target, name }),
+  removeShocker: (key: string) => call<void>("remove_shocker", { key }),
+  /** Renames a shocker and/or changes what it does (null leaves it). */
+  updateShocker: (key: string, name: string | null, role: import("./types").ShockerRole | null) => call<void>("update_shocker", { key, name, role }),
   /** Arms or disarms shocks for this run only. */
   armPishock: (on: boolean) => call<void>("arm_pishock", { on }),
   defaultLogDirs: () => call<string[]>("default_log_dirs"),

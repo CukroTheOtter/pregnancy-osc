@@ -875,12 +875,16 @@ impl Engine {
             return;
         }
         self.feel_on(f, now, s.ogb, s.controllers);
-        if s.pishock.on && self.shared.pishock.ready(s.pishock.link) {
-            let armed = self.shared.pishock.armed.load(std::sync::atomic::Ordering::SeqCst);
+        let link = s.pishock.link;
+        if s.pishock.on && self.shared.pishock.ready(link) && self.shared.pishock.wanted(link, f) {
+            // A shock only if armed and one of the shockers that want this may shock.
+            let armed = self.shared.pishock.armed.load(std::sync::atomic::Ordering::SeqCst) && self.shared.pishock.may_shock(link, f);
             let cmd = pregsys_core::haptics::pishock_cmd(f, &s.pishock, armed);
+            // The limits are shared: one count for every shocker.
             if let Some(cmd) = self.pi_limiter.allow(cmd, s.pishock.vibrate, now) {
-                self.trace.note("pishock", &format!("{f:?}: {:?} {} for {} ms ({:?})", cmd.op, cmd.intensity, cmd.ms, s.pishock.link));
-                self.shared.pishock.send(cmd, s.pishock.link);
+                let vibrate = pregsys_core::haptics::pishock_cmd(f, &s.pishock, false);
+                self.trace.note("pishock", &format!("{f:?}: {:?} {} for {} ms ({link:?})", cmd.op, cmd.intensity, cmd.ms));
+                self.shared.pishock.send(f, link, cmd, vibrate);
             } else {
                 self.trace.note("pishock", &format!("{f:?}: skipped (too soon after the last one)"));
             }

@@ -102,6 +102,8 @@ export type VrTarget = "xsoverlay" | "ovrToolkit" | "steamvr";
 /** Feel it: kicks and labor as vibration (toys through OGB, SteamVR controllers). */
 export interface HapticSettings {
   ogb: boolean;
+  /** The toys' safety warning was read. */
+  ogbWarned?: boolean;
   /** 0 to 1. */
   ogbStrength: number;
   controllers: boolean;
@@ -134,26 +136,44 @@ export interface PiShockSettings {
 
 export type PiOp = "shock" | "vibrate" | "beep" | "stop";
 
+/** What one shocker does. New ones never shock until allowed. */
+export interface ShockerRole {
+  on: boolean;
+  kicks: boolean;
+  contractions: boolean;
+  /** The water breaking and the birth. */
+  moments: boolean;
+  /** May shock (once armed); otherwise it vibrates. */
+  shocks: boolean;
+}
+
+/** One shocker in the list. */
+export interface ShockerView {
+  key: string;
+  link: ShockerLink;
+  name: string;
+  /** Which one it is (a hub id, an OpenShock id, or the end of a share code). */
+  label: string;
+  /** The hub or OpenShock id (never a share code). */
+  id?: string | null;
+  role: ShockerRole;
+}
+
 /** The shocker's saved details as the UI sees them (never a key or token). */
 export interface ShockerAccount {
   username: string;
-  code: string;
   hasKey: boolean;
-  usbShocker: number | null;
   hasToken: boolean;
-  openshockShocker: string;
   /** A self-hosted OpenShock server (empty: openshock.app). */
   openshockServer: string;
+  shockers: ShockerView[];
 }
 
-/** A change to the shocker's details: only the fields that are set change. */
+/** A change to the login details: only the fields that are set change. */
 export interface ShockerAccountUpdate {
   username?: string;
   apikey?: string;
-  code?: string;
-  usbShocker?: number;
   openshockToken?: string;
-  openshockShocker?: string;
   openshockServer?: string;
 }
 

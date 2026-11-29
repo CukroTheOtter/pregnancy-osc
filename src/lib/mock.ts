@@ -12,12 +12,12 @@ import { TEST_BUDDIES, isTestBuddy } from "./testbuddy";
 
 const KEY = "pregsys-mock-data";
 // PiShock's details in the preview (memory only, like the app keeps them out of the save).
-let mockPi = { username: "", apikey: "", code: "", usbShocker: null as number | null, openshockToken: "", openshockShocker: "", openshockServer: "" };
+type MockShocker = { key: string; link: string; target: string; name: string; role: { on: boolean; kicks: boolean; contractions: boolean; moments: boolean; shocks: boolean } };
+let mockPi = { username: "", apikey: "", openshockToken: "", openshockServer: "", shockers: [] as MockShocker[] };
 const mockPiReady = () => {
   const link = data.settings.haptics?.pishock?.link ?? "piShockWeb";
-  if (link === "piShockUsb") return mockPi.usbShocker !== null;
-  if (link === "openShock") return !!(mockPi.openshockToken && mockPi.openshockShocker);
-  return !!(mockPi.username && mockPi.apikey && mockPi.code);
+  const login = link === "piShockWeb" ? !!(mockPi.username && mockPi.apikey) : link === "openShock" ? !!mockPi.openshockToken : true;
+  return login && mockPi.shockers.some((x) => x.link === link && x.role.on);
 };
 let mockPiArmed = false;
 type Listener = (payload: unknown) => void;
@@ -774,33 +774,60 @@ export const mock = {
   },
   // PiShock in the preview: details kept in memory, nothing is ever sent.
   async get_pishock() {
-    return { username: mockPi.username, code: mockPi.code, hasKey: !!mockPi.apikey, usbShocker: mockPi.usbShocker, hasToken: !!mockPi.openshockToken, openshockShocker: mockPi.openshockShocker, openshockServer: mockPi.openshockServer };
+    const label = (x: MockShocker) => (x.link === "piShockWeb" ? `share code …${x.target.slice(-3)}` : x.link === "piShockUsb" ? `hub id ${x.target}` : `id ${x.target.slice(0, 8)}…`);
+    return {
+      username: mockPi.username,
+      hasKey: !!mockPi.apikey,
+      hasToken: !!mockPi.openshockToken,
+      openshockServer: mockPi.openshockServer,
+      shockers: mockPi.shockers.map((x) => ({ key: x.key, link: x.link, name: x.name, label: label(x), id: x.link === "piShockWeb" ? null : x.target, role: { ...x.role } })),
+    };
   },
-  async save_pishock({ update }: { update: Record<string, string | number | undefined> }) {
+  async save_pishock({ update }: { update: Record<string, string | undefined> }) {
     const t = (v: unknown) => String(v).trim();
     if (update.username !== undefined) mockPi.username = t(update.username);
     if (update.apikey !== undefined) mockPi.apikey = t(update.apikey);
-    if (update.code !== undefined) mockPi.code = t(update.code);
-    if (update.usbShocker !== undefined) mockPi.usbShocker = Number(update.usbShocker);
     if (update.openshockToken !== undefined) mockPi.openshockToken = t(update.openshockToken);
-    if (update.openshockShocker !== undefined) mockPi.openshockShocker = t(update.openshockShocker);
     if (update.openshockServer !== undefined) {
       const v = t(update.openshockServer).replace(/\/+$/, "");
       if (v && !/^https?:\/\/\S+$/.test(v)) throw "The server address starts with https:// (or http://).";
-      if (v !== mockPi.openshockServer) mockPi.openshockShocker = "";
+      if (v !== mockPi.openshockServer) mockPi.shockers = mockPi.shockers.filter((x) => x.link !== "openShock");
       mockPi.openshockServer = v;
     }
+    changed();
+  },
+  async add_shocker({ link, target, name }: { link: string; target: string; name: string }) {
+    target = target.trim();
+    if (!target) throw "Which shocker? It needs a share code or an id.";
+    if (link === "piShockUsb" && !/^\d+$/.test(target)) throw "A hub's shocker id is a number.";
+    if (mockPi.shockers.some((x) => x.link === link && x.target === target)) throw "That shocker is already in the list.";
+    const key = `s${Date.now().toString(16)}${mockPi.shockers.length}`;
+    const n = name.trim() || `Shocker ${mockPi.shockers.filter((x) => x.link === link).length + 1}`;
+    mockPi.shockers.push({ key, link, target, name: n, role: { on: true, kicks: true, contractions: true, moments: true, shocks: false } });
+    changed();
+    return key;
+  },
+  async remove_shocker({ key }: { key: string }) {
+    mockPi.shockers = mockPi.shockers.filter((x) => x.key !== key);
+    changed();
+  },
+  async update_shocker({ key, name, role }: { key: string; name: string | null; role: MockShocker["role"] | null }) {
+    const x = mockPi.shockers.find((y) => y.key === key);
+    if (!x) throw "That shocker isn't in the list any more.";
+    if (name?.trim()) x.name = name.trim();
+    if (role) x.role = { ...role };
     changed();
   },
   async find_shockers({ link }: { link: string }) {
     if (link === "openShock" && !mockPi.openshockToken) throw "Fill in your OpenShock API token first.";
     return link === "piShockUsb"
-      ? [{ id: "420", name: "Shocker 420", paused: false }]
-      : [{ id: "00000000-0000-4000-8000-000000000001", name: "Preview hub: Shocker", paused: false }];
+      ? [{ id: "420", name: "Shocker 420", paused: false }, { id: "421", name: "Shocker 421", paused: false }]
+      : [{ id: "00000000-0000-4000-8000-000000000001", name: "Preview hub: Left", paused: false }, { id: "00000000-0000-4000-8000-000000000002", name: "Preview hub: Right", paused: true }];
   },
-  async test_pishock({ op }: { op: string }) {
-    if (!mockPiReady()) throw "Fill in the shocker's details first.";
-    return `Preview: would ${op} (nothing sent)`;
+  async test_pishock({ key, op }: { key: string; op: string }) {
+    if (!mockPiReady()) throw "Fill in the login details first.";
+    const x = mockPi.shockers.find((y) => y.key === key);
+    return `Preview: would ${op} ${x?.name ?? "?"} (nothing sent)`;
   },
   async arm_pishock({ on }: { on: boolean }) {
     mockPiArmed = on;

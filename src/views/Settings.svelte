@@ -18,7 +18,7 @@
   import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, hasParam, syncLabel } from "../lib/params";
   import { humanDuration, week as weekOf } from "../lib/timeline";
   import { pregnancyFor } from "../lib/scope";
-  import type { FoundShocker, HapticSettings, InstanceKind, ShockerLink, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
+  import type { FoundShocker, HapticSettings, InstanceKind, ShockerAccount, ShockerRole, ShockerView, ShockerLink, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
   import { INSTANCE_KINDS, OPEN_KINDS } from "../lib/safety";
   import { autoPrivacyReason, syncAutoPrivacy } from "../lib/autoPrivacy.svelte";
 
@@ -100,13 +100,29 @@
     "Pregnancy OSC is a fun app, not a safety device. It can send late, at the wrong time, or not at all, and it can break.\n\n" +
     "Follow PiShock's own safety guide. Don't use it if you have a heart condition or a pacemaker, never on your chest, neck or head, and stop if anything hurts.\n\n" +
     "Set limits on your share code at pishock.com too: they hold whatever the app sends.";
-  let pi = $state({ username: "", apikey: "", code: "", hasKey: false, usbShocker: null as number | null, token: "", hasToken: false, openshockShocker: "", openshockServer: "" });
+  let pi = $state<ShockerAccount & { apikey: string; token: string }>({ username: "", apikey: "", hasKey: false, token: "", hasToken: false, openshockServer: "", shockers: [] });
   let found = $state<FoundShocker[] | null>(null);
+  let newCode = $state("");
+  let newName = $state("");
+  let piMsg = $state("");
+  let piBusy = $state(false);
   const LINKS: [ShockerLink, string, string][] = [
     ["piShockWeb", "PiShock", "over the internet"],
     ["piShockUsb", "PiShock USB", "hub plugged into this PC"],
     ["openShock", "OpenShock", "over the internet"],
   ];
+  /** The shockers on the chosen connection. */
+  const myShockers = $derived(pi.shockers.filter((x) => x.link === h.pishock.link));
+  const ROLE_BITS: [keyof ShockerRole, string][] = [
+    ["kicks", "Kicks"],
+    ["contractions", "Contractions"],
+    ["moments", "Big moments"],
+  ];
+  async function reloadPi() {
+    const v = await api.getPishock();
+    pi = { ...pi, ...v, apikey: "", token: "" };
+  }
+  reloadPi().catch(() => {});
   function pickLink(l: ShockerLink) {
     if (h.pishock.link === l) return;
     // A new connection: shocks stay off until armed again.
@@ -116,14 +132,20 @@
     piMsg = "";
     commit();
   }
+  async function saveLogin() {
+    try {
+      if (h.pishock.link === "piShockWeb") await api.savePishock({ username: pi.username, ...(pi.apikey.trim() ? { apikey: pi.apikey } : {}) });
+      else await api.savePishock({ openshockServer: pi.openshockServer, ...(pi.token.trim() ? { openshockToken: pi.token } : {}) });
+      await reloadPi();
+      piMsg = "Saved.";
+    } catch (e) {
+      piMsg = `⚠️ ${e}`;
+    }
+  }
   async function findShockers() {
     piBusy = true;
     try {
-      if (h.pishock.link === "openShock") {
-        await api.savePishock({ openshockServer: pi.openshockServer, ...(pi.token.trim() ? { openshockToken: pi.token } : {}) });
-        const v = await api.getPishock();
-        pi = { ...pi, ...v, token: "" };
-      }
+      if (h.pishock.link === "openShock") await saveLogin();
       found = await api.findShockers(h.pishock.link);
       piMsg = found.length ? "" : "⚠️ No shockers found.";
     } catch (e) {
@@ -132,22 +154,39 @@
       piBusy = false;
     }
   }
-  async function pickShocker(id: string) {
+  async function addShocker(target: string, name: string) {
     try {
-      await api.savePishock(h.pishock.link === "piShockUsb" ? { usbShocker: Number(id) } : { openshockShocker: id });
-      const v = await api.getPishock();
-      pi = { ...pi, ...v, token: "" };
-      piMsg = "Saved.";
+      await api.addShocker(h.pishock.link, target, name);
+      await reloadPi();
+      newCode = "";
+      newName = "";
+      piMsg = "Added. It vibrates only until you allow it to shock.";
     } catch (e) {
-      errorToast(e);
+      piMsg = `⚠️ ${e}`;
     }
   }
-  let piMsg = $state("");
-  let piBusy = $state(false);
-  api.getPishock().then((v) => (pi = { ...pi, ...v, apikey: "", token: "" })).catch(() => {});
+  async function removeShocker(x: ShockerView) {
+    if (!(await confirmAsk({ title: `Remove ${x.name}?`, text: "It stops getting anything from the app.", ok: "Remove" }))) return;
+    await api.removeShocker(x.key).catch(errorToast);
+    await reloadPi();
+  }
+  async function setRole(x: ShockerView, change: Partial<ShockerRole>) {
+    if (change.shocks) {
+      const yes = await confirmAsk({ title: `Let ${x.name} shock? ⚡`, text: "Only for the big moments ticked under Shocks, once you arm shocks, within the same limits as every shocker. Otherwise it vibrates.", ok: "Allow shocks", danger: true });
+      if (!yes) return;
+    }
+    const role = { ...x.role, ...change };
+    x.role = role;
+    await api.updateShocker(x.key, null, role).catch(errorToast);
+  }
+  async function renameShocker(x: ShockerView, name: string) {
+    if (!name.trim() || name.trim() === x.name) return;
+    await api.updateShocker(x.key, name, null).catch(errorToast);
+    await reloadPi();
+  }
   async function togglePi(on: boolean) {
     if (on && !h.pishock.warned) {
-      const yes = await confirmAsk({ title: "Before you use PiShock ⚠️", text: PI_WARNING, ok: "I understand", danger: true });
+      const yes = await confirmAsk({ title: "Before you use a shocker ⚠️", text: PI_WARNING, ok: "I understand", danger: true });
       if (!yes) {
         h.pishock.on = false;
         return;
@@ -157,19 +196,25 @@
     if (!on) api.armPishock(false).catch(errorToast);
     commit();
   }
-  async function savePi() {
-    try {
-      await api.savePishock({ username: pi.username, code: pi.code, ...(pi.apikey.trim() ? { apikey: pi.apikey } : {}) });
-      pi = { ...pi, hasKey: pi.hasKey || !!pi.apikey.trim(), apikey: "" };
-      piMsg = "Saved.";
-    } catch (e) {
-      errorToast(e);
+  const OGB_WARNING =
+    "You use toys at your own risk. Staying safe is up to you.\n\n" +
+    "Pregnancy OSC is a fun app, not a safety device. It can send late, at the wrong time, or not at all, and it can break. A toy can keep going if OGB or VRChat stops answering.\n\n" +
+    "Set the strength and limits in OGB too, and keep a way to stop your toys close by.";
+  async function toggleOgb(on: boolean) {
+    if (on && !h.ogbWarned) {
+      const yes = await confirmAsk({ title: "Before you use toys ⚠️", text: OGB_WARNING, ok: "I understand", danger: true });
+      if (!yes) {
+        h.ogb = false;
+        return;
+      }
+      h.ogbWarned = true;
     }
+    commit();
   }
-  async function testPi(op: "vibrate" | "beep") {
+  async function testPi(x: ShockerView, op: "vibrate" | "beep") {
     piBusy = true;
     try {
-      piMsg = `✅ ${await api.testPishock(op)}`;
+      piMsg = `✅ ${await api.testPishock(x.key, op)}`;
     } catch (e) {
       piMsg = `⚠️ ${e}`;
     } finally {
@@ -989,7 +1034,7 @@
   <Section id="feel" title="📳 Feel it">
     {#snippet extra()}<span class="pill" class:ok={feelOn} class:off={!feelOn}>{feelOn ? "on" : "off"}</span>{/snippet}
     <span class="muted small">Feel kicks and labor: on toys through OGB (OscGoesBrrr), and as a buzz on your SteamVR controllers.</span>
-    <Toggle bind:checked={h.ogb} label="Toys (OGB)" hint="Sends to OscGoesBrrr, which drives your toys. Nothing to add to your avatar." onchange={() => commit()} />
+    <Toggle bind:checked={h.ogb} label="Toys (OGB)" hint="Sends to OscGoesBrrr, which drives your toys. Nothing to add to your avatar." onchange={(on) => toggleOgb(on)} />
     {#if h.ogb}
       <span class="small" class:muted={!!status?.ogbPort}>{status?.ogbPort ? `✅ OGB found (port ${status.ogbPort})` : "⏳ OGB isn't running (or isn't using OSCQuery)"}</span>
       <label class="field">Strength: {Math.round(h.ogbStrength * 100)}%
@@ -1034,33 +1079,64 @@
         {#if h.pishock.link === "piShockWeb"}
           <input bind:value={pi.username} placeholder="PiShock username" aria-label="PiShock username" autocomplete="off" />
           <input bind:value={pi.apikey} type="password" placeholder={pi.hasKey ? "API key (saved)" : "API key"} aria-label="PiShock API key" autocomplete="off" />
-          <input bind:value={pi.code} placeholder="Share code" aria-label="PiShock share code" autocomplete="off" />
-          <span class="hint">From pishock.com: your API key under Account, a share code from the shocker's Share button. Its limits apply on top of the app's. Whole seconds only, so kicks are 1-second buzzes.</span>
-          <div class="row"><button class="soft small" onclick={savePi}>Save</button></div>
+          <span class="hint">From pishock.com: your API key under Account. Whole seconds only, so kicks are 1-second buzzes. Share-code limits apply on top of the app's.</span>
+          <div class="row"><button class="soft small" onclick={saveLogin}>Save</button></div>
         {:else if h.pishock.link === "piShockUsb"}
           <span class="hint">Plug your PiShock hub into this PC by USB (it needs V3 firmware). No internet or account. The hub doesn't say whether a command worked, and share-code limits don't apply here: only the app's.</span>
-          <span class="small">{pi.usbShocker !== null ? `Shocker ${pi.usbShocker}` : "No shocker picked yet"}</span>
-          <div class="row"><button class="soft small" disabled={piBusy} onclick={findShockers}>Find shockers on the hub</button></div>
         {:else}
           <input bind:value={pi.token} type="password" placeholder={pi.hasToken ? "API token (saved)" : "API token"} aria-label="OpenShock API token" autocomplete="off" />
-          <span class="hint">From openshock.app: Settings, API tokens. Then find your shocker.</span>
+          <span class="hint">From openshock.app: Settings, API tokens.</span>
           <input bind:value={pi.openshockServer} placeholder="Server: https://api.openshock.app" aria-label="OpenShock server" autocomplete="off" />
           <span class="hint">Only if you run your own OpenShock server: its API address. Leave empty for openshock.app.{#if pi.openshockServer.trim().startsWith("http://")} ⚠️ http:// sends your token unencrypted: only use it on your own network.{/if}</span>
-          <span class="small">{pi.openshockShocker ? `Shocker picked` : "No shocker picked yet"}</span>
-          <div class="row"><button class="soft small" disabled={piBusy || (!pi.token.trim() && !pi.hasToken)} onclick={findShockers}>Find my shockers</button></div>
+          <div class="row"><button class="soft small" onclick={saveLogin}>Save</button></div>
         {/if}
-        {#if found?.length}
-          <div class="choices">
-            {#each found as f (f.id)}
-              <button class="opt" class:on={String(pi.usbShocker) === f.id || pi.openshockShocker === f.id} onclick={() => pickShocker(f.id)}><strong>{f.name}</strong>{#if f.paused}<span>paused</span>{/if}</button>
-            {/each}
+      </div>
+      <div class="field">
+        <strong>Your shockers</strong>
+        {#each myShockers as x (x.key)}
+          <div class="shocker" class:off={!x.role.on}>
+            <div class="row">
+              <input class="grow" value={x.name} aria-label="Shocker name" onchange={(e) => renameShocker(x, (e.target as HTMLInputElement).value)} />
+              <span class="small muted">{x.label}</span>
+              <button class="ghost small" onclick={() => removeShocker(x)} aria-label="Remove {x.name}">✕</button>
+            </div>
+            <Toggle checked={x.role.on} label="On" onchange={(v) => setRole(x, { on: v })} />
+            {#if x.role.on}
+              <div class="bits">
+                {#each ROLE_BITS as [k, l] (k)}
+                  <label class="bit"><input type="checkbox" checked={x.role[k]} onchange={(e) => setRole(x, { [k]: (e.target as HTMLInputElement).checked })} />{l}</label>
+                {/each}
+                <label class="bit shock"><input type="checkbox" checked={x.role.shocks} onchange={(e) => { const el = e.target as HTMLInputElement; const v = el.checked; el.checked = x.role.shocks; setRole(x, { shocks: v }); }} />⚡ May shock</label>
+              </div>
+              <div class="row">
+                <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi(x, "vibrate")}>Test vibrate</button>
+                <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi(x, "beep")}>Test beep</button>
+              </div>
+            {/if}
           </div>
+        {:else}
+          <span class="hint">None yet. Add one below.</span>
+        {/each}
+        {#if h.pishock.link === "piShockWeb"}
+          <div class="row">
+            <input class="grow" bind:value={newCode} placeholder="Share code" aria-label="PiShock share code" autocomplete="off" />
+            <input class="grow" bind:value={newName} placeholder="Name (e.g. Left)" aria-label="Shocker name" autocomplete="off" />
+            <button class="soft small" disabled={!newCode.trim()} onclick={() => addShocker(newCode, newName)}>Add</button>
+          </div>
+          <span class="hint">One share code per shocker, from its Share button on pishock.com.</span>
+        {:else}
+          <div class="row"><button class="soft small" disabled={piBusy || (h.pishock.link === "openShock" && !pi.token.trim() && !pi.hasToken)} onclick={findShockers}>{h.pishock.link === "piShockUsb" ? "Find shockers on the hub" : "Find my shockers"}</button></div>
+          {#if found?.length}
+            {#each found as f (f.id)}
+              {@const added = pi.shockers.some((x) => x.link === h.pishock.link && x.id === f.id)}
+              <div class="row">
+                <span class="grow small">{f.name}{#if f.paused} <span class="muted">(paused)</span>{/if}</span>
+                <button class="soft small" disabled={added} onclick={() => addShocker(f.id, f.name)}>{added ? "Added" : "Add"}</button>
+              </div>
+            {/each}
+          {/if}
         {/if}
-        <span class="hint">Kept on this PC only, never in backups.</span>
-        <div class="row">
-          <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi("vibrate")}>Test vibrate</button>
-          <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi("beep")}>Test beep</button>
-        </div>
+        <span class="hint">Kept on this PC only, encrypted, never in backups. Each shocker feels what's ticked; the limits below are shared by all of them.</span>
         {#if piMsg}<span class="small muted">{piMsg}</span>{:else if status?.pishockLast}<span class="small muted">Last: {status.pishockLast}</span>{/if}
       </div>
       <label class="field">Vibration: {h.pishock.vibrate}
@@ -1079,8 +1155,8 @@
           <span class="small warn">⚡ Shocks are armed until the app closes.</span>
           <div class="row"><button class="small" onclick={() => armShocks(false)}>Disarm shocks</button></div>
         {:else}
-          <span class="hint">Off until you arm them, every time the app starts. Until then big moments vibrate.</span>
-          <div class="row"><button class="soft small danger" disabled={!status?.pishockReady || (!h.pishock.shockContractions && !h.pishock.shockMoments)} onclick={() => armShocks(true)}>Arm shocks</button></div>
+          <span class="hint">Off until you arm them, every time the app starts, and only on shockers set to ⚡ May shock. Until then big moments vibrate.</span>
+          <div class="row"><button class="soft small danger" disabled={!status?.pishockReady || (!h.pishock.shockContractions && !h.pishock.shockMoments) || !myShockers.some((x) => x.role.on && x.role.shocks)} onclick={() => armShocks(true)}>Arm shocks</button></div>
         {/if}
       </div>
       <span class="small muted">VRChat's Safe Mode (the panic button) stops everything here and disarms shocks. Disarming stops anything running too (USB and OpenShock).</span>
@@ -1626,6 +1702,11 @@
   }
   .warn { color: var(--danger, #e0605c); }
   .link { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+  .shocker { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
+  .shocker.off { opacity: 0.7; }
+  .bits { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .bit { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; cursor: pointer; }
+  .bit.shock { color: var(--danger); font-weight: 600; }
   .vote { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .search {
     width: 100%;

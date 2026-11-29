@@ -65,20 +65,34 @@ pub async fn find_shockers(s: S<'_>, link: pregsys_core::haptics::ShockerLink) -
     tauri::async_runtime::spawn_blocking(move || pi.find(link)).await.map_err(|e| e.to_string())?
 }
 
-/// Test buttons: a short vibrate or a beep on the chosen connection, never a
-/// shock. Returns what the service said.
+/// Test buttons: a short vibrate or a beep on one shocker, never a shock.
+/// Returns what the service said.
 #[tauri::command]
-pub async fn test_pishock(s: S<'_>, op: pregsys_core::haptics::PiOp) -> R<String> {
+pub async fn test_pishock(s: S<'_>, key: String, op: pregsys_core::haptics::PiOp) -> R<String> {
     use pregsys_core::haptics::{PiCmd, PiOp};
-    if op == PiOp::Shock {
-        return Err("The app never sends a test shock.".into());
+    if !matches!(op, PiOp::Vibrate | PiOp::Beep) {
+        return Err("The app only tests with a vibrate or a beep, never a shock.".into());
     }
-    let (intensity, link) = {
-        let d = s.data.lock().unwrap();
-        (d.settings.haptics.pishock.vibrate, d.settings.haptics.pishock.link)
-    };
+    let intensity = s.data.lock().unwrap().settings.haptics.pishock.vibrate;
     let pi = s.pishock.clone();
-    tauri::async_runtime::spawn_blocking(move || pi.operate_now(PiCmd { op, intensity, ms: 1_000 }, link)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || pi.operate_now(&key, PiCmd { op, intensity, ms: 1_000 })).await.map_err(|e| e.to_string())?
+}
+
+/// Adds a shocker to the list (a PiShock share code, a hub id, or an OpenShock id). Returns its key.
+#[tauri::command]
+pub fn add_shocker(s: S, link: pregsys_core::haptics::ShockerLink, target: String, name: String) -> R<String> {
+    s.pishock.add(link, target, name)
+}
+
+#[tauri::command]
+pub fn remove_shocker(s: S, key: String) -> R<()> {
+    s.pishock.remove(&key)
+}
+
+/// Renames a shocker and/or changes what it does.
+#[tauri::command]
+pub fn update_shocker(s: S, key: String, name: Option<String>, role: Option<crate::pishock::ShockerRole>) -> R<()> {
+    s.pishock.update(&key, name, role)
 }
 
 /// Arms (or disarms) shocks for this run only. Disarming also stops anything running.
