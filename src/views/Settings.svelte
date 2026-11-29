@@ -92,7 +92,64 @@
   let s = $state<Settings>(withChatRows(structuredClone($state.snapshot(app.data!.settings)) as Settings));
   // Feel it.
   const h = $derived(s.haptics);
-  const feelOn = $derived(h.ogb || h.controllers);
+  const feelOn = $derived(h.ogb || h.controllers || h.pishock.on);
+  /** The app never shocks harder than this (SHOCK_HARD_MAX in haptics.rs). */
+  const SHOCK_HARD_MAX = 50;
+  const PI_WARNING =
+    "You use PiShock at your own risk. Staying safe is up to you.\n\n" +
+    "Pregnancy OSC is a fun app, not a safety device. It can send late, at the wrong time, or not at all, and it can break.\n\n" +
+    "Follow PiShock's own safety guide. Don't use it if you have a heart condition or a pacemaker, never on your chest, neck or head, and stop if anything hurts.\n\n" +
+    "Set limits on your share code at pishock.com too: they hold whatever the app sends.";
+  let pi = $state({ username: "", apikey: "", code: "", hasKey: false });
+  let piMsg = $state("");
+  let piBusy = $state(false);
+  api.getPishock().then((v) => (pi = { ...v, apikey: "" })).catch(() => {});
+  async function togglePi(on: boolean) {
+    if (on && !h.pishock.warned) {
+      const yes = await confirmAsk({ title: "Before you use PiShock ⚠️", text: PI_WARNING, ok: "I understand", danger: true });
+      if (!yes) {
+        h.pishock.on = false;
+        return;
+      }
+      h.pishock.warned = true;
+    }
+    if (!on) api.armPishock(false).catch(errorToast);
+    commit();
+  }
+  async function savePi() {
+    try {
+      await api.savePishock(pi.username, pi.apikey.trim() ? pi.apikey : null, pi.code);
+      pi = { ...pi, hasKey: pi.hasKey || !!pi.apikey.trim(), apikey: "" };
+      piMsg = "Saved.";
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+  async function testPi(op: "vibrate" | "beep") {
+    piBusy = true;
+    try {
+      piMsg = `✅ ${await api.testPishock(op)}`;
+    } catch (e) {
+      piMsg = `⚠️ ${e}`;
+    } finally {
+      piBusy = false;
+    }
+  }
+  async function armShocks(on: boolean) {
+    if (on) {
+      const yes = await confirmAsk({
+        title: "Arm shocks? ⚡",
+        text:
+          `Shocks only on the big moments you ticked, at ${h.pishock.shockMax} intensity (never over ${SHOCK_HARD_MAX}), always 1 second, at most one a minute and ${10} an hour.\n\n` +
+          "They stay armed until the app closes. VRChat's Safe Mode (the panic button) disarms them.\n\n" +
+          "You're responsible for staying safe. The app can fail.",
+        ok: "Arm shocks",
+        danger: true,
+      });
+      if (!yes) return;
+    }
+    await api.armPishock(on).catch(errorToast);
+  }
   // Changed from outside (the header's 🙈 Private pill, Troubleshooting's fixes): follow them, so a later save doesn't undo them.
   $effect(() => {
     const d = app.data?.settings;
@@ -785,7 +842,7 @@
 
   <Section id="movement" title="💓 Kicks">
     {#snippet extra()}<span class="pill" class:ok={s.kicks} class:off={!s.kicks}>{s.kicks ? s.kickFrequency : "off"}</span>{/snippet}
-    <Toggle bind:checked={s.kicks} label="Kicks" hint="The app sends kicks to your avatar from week 16, even in the tray" onchange={() => commit()} />
+    <Toggle bind:checked={s.kicks} label="Kicks" hint="The app sends kicks to your avatar from week 16, even in the tray (not while the belly is hidden)" onchange={() => commit()} />
     {#if lacks("fetalMovement")}{@render cantShow("kicks", "Fetal movement")}{/if}
     {#if s.kicks}
       <div class="field">
@@ -920,6 +977,44 @@
         <input type="range" min="0.1" max="1" step="0.05" bind:value={h.controllerStrength} oninput={() => commit()} />
       </label>
       <div class="row"><button class="soft small" disabled={!status?.vrBuzzReady} onclick={() => api.testFeel(false).catch(errorToast)}>Test controllers</button></div>
+    {/if}
+    <Toggle bind:checked={h.pishock.on} label="PiShock" hint="Vibrates for kicks. Shocks only for big moments, and only if you arm them." onchange={(on) => togglePi(on)} />
+    {#if h.pishock.on}
+      <span class="small warn">⚠️ At your own risk. The app isn't a safety device and can fail. <button class="link" onclick={() => confirmAsk({ title: "PiShock safety ⚠️", text: PI_WARNING, ok: "OK", cancel: null })}>Read the warning</button></span>
+      <div class="field">
+        <strong>Your PiShock</strong>
+        <input bind:value={pi.username} placeholder="PiShock username" aria-label="PiShock username" autocomplete="off" />
+        <input bind:value={pi.apikey} type="password" placeholder={pi.hasKey ? "API key (saved)" : "API key"} aria-label="PiShock API key" autocomplete="off" />
+        <input bind:value={pi.code} placeholder="Share code" aria-label="PiShock share code" autocomplete="off" />
+        <span class="hint">From pishock.com: your API key under Account, a share code from the shocker's Share button. Kept on this PC only, never in backups.</span>
+        <div class="row">
+          <button class="soft small" onclick={savePi}>Save</button>
+          <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi("vibrate")}>Test vibrate</button>
+          <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi("beep")}>Test beep</button>
+        </div>
+        {#if piMsg}<span class="small muted">{piMsg}</span>{:else if status?.pishockLast}<span class="small muted">Last: {status.pishockLast}</span>{/if}
+      </div>
+      <label class="field">Vibration: {h.pishock.vibrate}
+        <input type="range" min="1" max="100" step="1" bind:value={h.pishock.vibrate} oninput={() => commit()} />
+        <span class="hint">A big kick. Smaller kicks are softer. At most one PiShock command every 3 seconds.</span>
+      </label>
+      <div class="field">
+        <strong>⚡ Shocks (big moments only)</strong>
+        <Toggle bind:checked={h.pishock.shockContractions} label="Contractions" onchange={() => commit()} />
+        <Toggle bind:checked={h.pishock.shockMoments} label="Water breaking and birth" onchange={() => commit()} />
+        <label class="field">Shock strength: {h.pishock.shockMax}
+          <input type="range" min="1" max={SHOCK_HARD_MAX} step="1" bind:value={h.pishock.shockMax} oninput={() => commit()} />
+          <span class="hint">Never over {SHOCK_HARD_MAX}. Always 1 second, at most one a minute and 10 an hour (then it vibrates instead). Kicks never shock.</span>
+        </label>
+        {#if status?.pishockArmed}
+          <span class="small warn">⚡ Shocks are armed until the app closes.</span>
+          <div class="row"><button class="small" onclick={() => armShocks(false)}>Disarm shocks</button></div>
+        {:else}
+          <span class="hint">Off until you arm them, every time the app starts. Until then big moments vibrate.</span>
+          <div class="row"><button class="soft small danger" disabled={!status?.pishockReady || (!h.pishock.shockContractions && !h.pishock.shockMoments)} onclick={() => armShocks(true)}>Arm shocks</button></div>
+        {/if}
+      </div>
+      <span class="small muted">VRChat's Safe Mode (the panic button) stops everything here and disarms shocks.</span>
     {/if}
     {#if feelOn}
       <div class="field">
@@ -1460,6 +1555,8 @@
   .cat[hidden] {
     display: none;
   }
+  .warn { color: var(--danger, #e0605c); }
+  .link { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
   .vote { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .search {
     width: 100%;

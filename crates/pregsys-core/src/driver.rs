@@ -575,6 +575,13 @@ impl Driver {
         preg.is_some_and(|p| !p.timeline.is_paused()) || (preg.is_none() && data.pending_for(aid).is_some()) || self.flatten_left
     }
 
+    /// The belly is hidden: Hide Belly is on, Settings > Safety hides it here,
+    /// or the avatar is still loading. No kicks then (they'd show on a hidden belly).
+    fn belly_hidden(&self, data: &AppData) -> bool {
+        let saved = self.mapping.sync_role(SyncRole::HideBelly).and_then(|def| data.sync_values.get(&def.name));
+        self.auto_hide || self.load_hidden || saved.is_some_and(|&v| v > 0.5)
+    }
+
     /// Hide Belly is hidden while the avatar loads and shown again after (see `load_hidden`).
     pub fn load_hidden(&self) -> bool {
         self.load_hidden
@@ -867,6 +874,14 @@ impl Driver {
                 self.extra.push(Send { key: "fetalMovement".into(), name, value: ParamValue::Int(0) });
             }
             return Some(());
+        }
+        // Belly hidden: no kicks or contractions (a paused pregnancy still
+        // kicks; a hidden belly doesn't). They start again once it shows.
+        if self.belly_hidden(data) {
+            self.forced_kick = None;
+            self.next_kick_ms = None;
+            self.next_contraction_ms = None;
+            return None;
         }
         if let Some(s) = self.forced_kick.take() {
             if let Some(k) = self.send_kick(now_ms, s) {
@@ -1588,6 +1603,23 @@ mod tests {
         data.settings.kicks = false;
         let start = T0 + 210 * DAY_MS;
         assert!((0..200).all(|i| d.tick(start + i * 60_000, &data).iter().all(|s| s.key != "fetalMovement")));
+    }
+
+    #[test]
+    fn hidden_belly_never_kicks() {
+        let mut d = Driver::new(Mapping::default());
+        d.set_connected(true);
+        let mut data = data_pregnant();
+        let start = T0 + 210 * DAY_MS;
+        let hide = d.mapping().sync_role(SyncRole::HideBelly).unwrap().name.clone();
+        data.sync_values.insert(hide.clone(), 1.0);
+        let kicked = |d: &mut Driver, data: &AppData, from: i64| (0..500).any(|i| d.tick(from + i * 60_000, data).iter().any(|s| s.key == "fetalMovement" && s.value != ParamValue::Int(0)));
+        assert!(!kicked(&mut d, &data, start), "Hide Belly on: no kicks");
+        d.kick_now(KickStrength::Strong);
+        assert!(!kicked(&mut d, &data, start + 500 * 60_000), "not even the debug kick");
+        // Shown again: kicks come back.
+        data.sync_values.insert(hide, 0.0);
+        assert!(kicked(&mut d, &data, start + 1000 * 60_000));
     }
 
     #[test]

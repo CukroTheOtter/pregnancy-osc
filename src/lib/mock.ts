@@ -11,6 +11,9 @@ import { FIXED } from "./params";
 import { TEST_BUDDIES, isTestBuddy } from "./testbuddy";
 
 const KEY = "pregsys-mock-data";
+// PiShock's details in the preview (memory only, like the app keeps them out of the save).
+let mockPi = { username: "", apikey: "", code: "" };
+let mockPiArmed = false;
 type Listener = (payload: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
 
@@ -56,7 +59,13 @@ function load(): AppData {
         delete saved.settings;
         loadWarning = "Your settings couldn't be read, so they were reset to the defaults. Everything else (pregnancies, WooHoos, partners, achievements) is fine. A copy of the old file was kept.";
       }
-      return { ...emptyData(), ...saved, groups: saved.groups ?? {}, settings: { ...def, ...saved.settings, sps: { ...def.sps, ...saved.settings?.sps } } };
+      return { ...emptyData(), ...saved, groups: saved.groups ?? {}, settings: {
+          ...def,
+          ...saved.settings,
+          sps: { ...def.sps, ...saved.settings?.sps },
+          haptics: { ...def.haptics, ...saved.settings?.haptics, pishock: { ...def.haptics.pishock, ...saved.settings?.haptics?.pishock } },
+        },
+      };
     }
   } catch {
     /* fall through to fresh data */
@@ -130,6 +139,9 @@ function status(): Status {
     steamvrRunning: false,
     ogbPort: 33776,
     vrBuzzReady: false,
+    pishockReady: !!(mockPi.username && mockPi.apikey && mockPi.code),
+    pishockArmed: mockPiArmed,
+    pishockLast: null,
     xsoverlayRunning: false,
     ovrToolkitRunning: false,
     recordingApp: null,
@@ -752,6 +764,21 @@ export const mock = {
   async open_path() {},
   async set_sync_value({ name, value }: { name: string; value: number }) {
     data.syncValues = { ...data.syncValues, [name]: value };
+    changed();
+  },
+  // PiShock in the preview: details kept in memory, nothing is ever sent.
+  async get_pishock() {
+    return { username: mockPi.username, code: mockPi.code, hasKey: !!mockPi.apikey };
+  },
+  async save_pishock({ username, apikey, code }: { username: string; apikey: string | null; code: string }) {
+    mockPi = { username: username.trim(), code: code.trim(), apikey: apikey === null ? mockPi.apikey : apikey.trim() };
+  },
+  async test_pishock({ op }: { op: string }) {
+    if (!mockPi.username || !mockPi.apikey || !mockPi.code) throw "Fill in your PiShock username, API key and share code first.";
+    return `Preview: would ${op} (nothing sent)`;
+  },
+  async arm_pishock({ on }: { on: boolean }) {
+    mockPiArmed = on;
     changed();
   },
   // The preview can't buzz anything: say what would happen.

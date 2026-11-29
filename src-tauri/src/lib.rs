@@ -3,6 +3,7 @@
 mod commands;
 mod engine;
 mod pictures;
+mod pishock;
 mod state;
 mod steamvr;
 mod system;
@@ -153,7 +154,9 @@ pub fn run() {
             let today = chrono_today();
             let _ = store.daily_backup(&today);
 
+            let pishock = pishock::PiShock::new(data_dir.clone(), store.is_read_only());
             let shared = Arc::new(Shared {
+                pishock,
                 data: Mutex::new(data),
                 store,
                 data_dir: data_dir.clone(),
@@ -258,6 +261,10 @@ pub fn run() {
             commands::set_sync_value,
             commands::show_belly_here,
             commands::test_feel,
+            commands::get_pishock,
+            commands::save_pishock,
+            commands::test_pishock,
+            commands::arm_pishock,
             commands::open_system_page,
             commands::open_feedback_page,
             commands::open_troubleshooting,

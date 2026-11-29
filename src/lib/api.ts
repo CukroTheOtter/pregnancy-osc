@@ -82,6 +82,14 @@ export const api = {
   showBellyHere: () => call<void>("show_belly_here"),
   /** Feel it: a test buzz on OGB (true) or the controllers (false). */
   testFeel: (ogb: boolean) => call<void>("test_feel", { ogb }),
+  /** PiShock's details (the key only as "saved"). */
+  getPishock: () => call<{ username: string; code: string; hasKey: boolean }>("get_pishock"),
+  /** apikey null keeps the saved one. */
+  savePishock: (username: string, apikey: string | null, code: string) => call<void>("save_pishock", { username, apikey, code }),
+  /** A 1-second vibrate or a beep (never a shock); PiShock's answer. */
+  testPishock: (op: "vibrate" | "beep") => call<string>("test_pishock", { op }),
+  /** Arms or disarms shocks for this run only. */
+  armPishock: (on: boolean) => call<void>("arm_pishock", { on }),
   defaultLogDirs: () => call<string[]>("default_log_dirs"),
   quitApp: () => call<void>("quit_app"),
   appVersion: () => call<string>("app_version"),

@@ -110,7 +110,8 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 | Exactly one other person in the instance, nobody left for 10 min | Other parent shown as **Guessed**, with confirm or change. |
 | More people, or joins/leaves | Other parent **Unknown**, with a list of who was in that instance to pick from. |
 | Eggs on for an avatar (Avatars) | Labor skips the water breaking (`Pregnancy/Labor` never sends 2), the eggs are laid, then hatch after a while (Settings > Labor and birth, 3 days by default; Home has **Hatch now**). See [docs/eggs.md](docs/eggs.md). |
-| Feel it on (Settings) | Kicks, contractions, the water breaking and the birth buzz your SteamVR controllers, and/or go to OGB (OscGoesBrrr) for toys: in OGB, point a toy at `PregnancyOSC/All` (or `Kick`, `Contraction`, `Moment`) with an Avatar Parameter link. Nothing to add to the avatar. See [docs/osc-parameters.md](docs/osc-parameters.md#2e-sent-to-ogb-feel-it-not-to-vrchat). |
+| Feel it on (Settings) | Kicks, contractions, the water breaking and the birth buzz your SteamVR controllers, and/or go to OGB (OscGoesBrrr) for toys: in OGB, point a toy at `PregnancyOSC/All` (or `Kick`, `Contraction`, `Moment`) with an Avatar Parameter link. Nothing to add to the avatar. See [docs/osc-parameters.md](docs/osc-parameters.md#2e-sent-to-ogb-feel-it-not-to-vrchat). PiShock too (at your own risk): kicks vibrate; shocks only for big moments you tick, armed each run, at most 50 intensity, 1 second, once a minute and 10 an hour. VRChat's Safe Mode stops it all and disarms shocks. |
+| Belly hidden (Hide Belly, Settings > Safety, or loading) | No kicks or contractions until it shows again (a paused pregnancy still kicks). |
 | App closes | Sends the final belly value and releases the app-active flag. |
 
 ---
@@ -121,6 +122,7 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 - No VRChat login, no accounts, no analytics. Normally the only network traffic is OSC/OSCQuery to VRChat on your own machine, plus an update check against this project's GitHub releases at start-up.
 - **Privacy mode** (Settings > Look) shows everyone with made-up names and blurred pictures, for streaming and screenshots. It only changes what's on screen, and turns on by itself while OBS, Streamlabs, XSplit, Twitch Studio, Bandicam, PRISM, Meld or LIV runs (hover the 🙈 pill to see why).
 - **Optional:** "Show VRChat profile pictures" (off by default) loads each partner's public profile page on vrchat.com once, to get the same picture Discord shows in link previews. Pictures are shrunk and cached on your PC for a week.
+- **Optional:** PiShock (Settings > Feel it, off by default) sends its commands to PiShock's servers (`do.pishock.com`) with your username, API key and share code. Those details are kept in `pishock.json` in the data folder, never in the save, backups or Copy details.
 - Data lives in your user data folder , with a daily backup kept for a week.
 
 ---
@@ -205,6 +207,6 @@ cargo run -p belly-cli -- --listen 10               # print what VRChat sends
 These couldn't be checked without real hardware or software:
 - **In VRChat:** OSCQuery discovery, parameter writes, `/avatar/change`, and in-game conception.
 - **Real VRChat logs:** the parser is built from known log lines plus made-up samples. Please send a few real lines (joins, leaves, avatar switches) from Windows and Proton so the fixtures can match reality.
-- **Feel it:** controller buzzing (SteamVR Input, an action manifest written to the temp folder) and OGB picking up `PregnancyOSC/*` were built from the OpenVR headers and OGB's source, not tried on real hardware yet.
+- **Feel it:** controller buzzing (SteamVR Input, an action manifest written to the temp folder) and OGB picking up `PregnancyOSC/*` were built from the OpenVR headers and OGB's source, not tried on real hardware yet. PiShock uses its HTTP API (`apioperate`), built from PiShock's docs, not tried on a real PiShock yet.
 - **SteamVR autostart:** the manifest registration is standard, but where SteamVR stores the "autolaunch" setting isn't documented. There's a manual fallback (see the checklist).
 - **Linux and Flatpak:** not built or run yet. The tray needs libayatana-appindicator, which the Flatpak runtime may not include; without it the app still works (closing the window quits).

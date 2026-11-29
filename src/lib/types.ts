@@ -112,7 +112,23 @@ export interface HapticSettings {
   contractions: boolean;
   /** The water breaking and the birth. */
   moments: boolean;
+  pishock: PiShockSettings;
 }
+
+/** PiShock (its account details are kept apart, never in the save or backups). */
+export interface PiShockSettings {
+  on: boolean;
+  /** The safety warning was read. */
+  warned: boolean;
+  /** 1 to 100: a big kick's vibration. */
+  vibrate: number;
+  /** 1 to SHOCK_HARD_MAX (haptics.rs). */
+  shockMax: number;
+  shockContractions: boolean;
+  shockMoments: boolean;
+}
+
+export type PiOp = "shock" | "vibrate" | "beep";
 
 export interface LaborSettings {
   start: LaborStart;
@@ -472,6 +488,10 @@ export interface Status {
   ogbPort?: number | null;
   /** Feel it: SteamVR can buzz the controllers. */
   vrBuzzReady?: boolean;
+  /** Feel it: PiShock's details are filled in; shocks armed for this run; what PiShock last said. */
+  pishockReady?: boolean;
+  pishockArmed?: boolean;
+  pishockLast?: string | null;
   /** XSOverlay is running, and OVR Toolkit's notification API answers. */
   xsoverlayRunning?: boolean;
   ovrToolkitRunning?: boolean;

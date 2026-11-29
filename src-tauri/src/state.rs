@@ -124,6 +124,11 @@ pub struct Status {
     pub ogb_port: Option<u16>,
     /// Feel it: SteamVR is connected and can buzz the controllers.
     pub vr_buzz_ready: bool,
+    /// Feel it: PiShock's details are filled in, and shocks are armed for this run.
+    pub pishock_ready: bool,
+    pub pishock_armed: bool,
+    /// What PiShock last said (or why it couldn't be reached).
+    pub pishock_last: Option<String>,
     /// SteamVR: full-body trackers, and whether one is set as your waist.
     pub vr_trackers: u32,
     pub vr_waist: bool,
@@ -167,6 +172,8 @@ pub struct VrPosture {
 }
 
 pub struct Shared {
+    /// PiShock: its account details and sender (Settings > Feel it).
+    pub pishock: std::sync::Arc<crate::pishock::PiShock>,
     pub data: Mutex<AppData>,
     pub store: Store,
     pub data_dir: PathBuf,
