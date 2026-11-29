@@ -59,3 +59,69 @@ pub async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Resu
     // Windows exits inside install(); elsewhere (or if it failed) start again.
     app.restart();
 }
+
+/// The releases page; a version's notes are its release text (the tag's message).
+const REPO: &str = "https://github.com/CukroTheOtter/pregnancy-osc";
+const RELEASES: &str = "https://github.com/CukroTheOtter/pregnancy-osc/releases";
+const RELEASE_API: &str = "https://api.github.com/repos/CukroTheOtter/pregnancy-osc/releases/tags/v";
+
+/// Only plain versions like 0.18.0 go into a URL.
+fn plain(version: &str) -> bool {
+    !version.is_empty() && version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// What's new in a version (the What's new pop-up): its release notes from GitHub,
+/// or None if that version has no release (a local build).
+#[tauri::command]
+pub async fn release_notes(version: String) -> Result<Option<String>, String> {
+    if !plain(&version) {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(10)))
+            .user_agent(concat!("PregnancyOSC/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into();
+        let mut res = match agent.get(format!("{RELEASE_API}{version}")).header("Accept", "application/vnd.github+json").call() {
+            Ok(r) => r,
+            Err(ureq::Error::StatusCode(404)) => return Ok(None),
+            Err(e) => return Err(format!("Could not get the notes: {e}")),
+        };
+        let text = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(json["body"].as_str().map(str::trim).filter(|b| !b.is_empty()).map(String::from))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens the app's GitHub page (the What's new pop-up's "Star it" link).
+#[tauri::command]
+pub fn open_repo_page(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(REPO, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// VRChat feature requests that would help the app (Settings > Help the app), by id
+/// (the same ids as `VOTES` in Settings.svelte).
+const VOTES: &[(&str, &str)] = &[("contact-log", "https://feedback.vrchat.com/feature-requests/p/logs-should-report-more-contact-info")];
+
+/// Opens one of `VOTES` on VRChat's feedback site.
+#[tauri::command]
+pub fn open_vote_page(app: AppHandle, id: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let (_, url) = VOTES.iter().find(|(v, _)| *v == id).ok_or("Unknown page.")?;
+    app.opener().open_url(*url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Opens a version's release on GitHub, or the list of all of them.
+#[tauri::command]
+pub fn open_release_page(app: AppHandle, version: Option<String>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = match version.filter(|v| plain(v)) {
+        Some(v) => format!("{RELEASES}/tag/v{v}"),
+        None => RELEASES.to_string(),
+    };
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}

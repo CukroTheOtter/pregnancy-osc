@@ -159,6 +159,19 @@ These are local parameters on the avatar, so they cost no synced bits.
 | Labor (optional) | +8 |
 | **All app parameters** | **49** |
 
+### 2e. Sent to OGB (Feel it), not to VRChat
+
+With **Settings > Feel it > Toys (OGB)** on, the app sends these straight to OscGoesBrrr's OSC port (found over OSCQuery: OGB advertises itself as `OGB`, and its `?HOST_INFO` has the port). They are **not** avatar parameters: nothing goes on the avatar, nothing is synced, and VRChat never sees them. In OGB, add an **Avatar Parameter** link to a toy and type the name.
+
+| Name | Range | What it is |
+|---|---|---|
+| `PregnancyOSC/Kick` | 0 to 1 | A kick (weak 0.35, strong 0.7, big: a double 1.0) |
+| `PregnancyOSC/Contraction` | 0 to 1 | A 30 s wave, up and down, for each contraction |
+| `PregnancyOSC/Moment` | 0 to 1 | The water breaking (three fading pulses) and the birth (a heartbeat, then a long hug) |
+| `PregnancyOSC/All` | 0 to 1 | The highest of the three |
+
+Each buzz is held at least 400 ms (OGB reads on its own clock). OGB forgets every value on an avatar change and only reads values while VRChat is connected, so a value that's on is sent again each second. Settings > Feel it scales them (Strength) and picks which ones play.
+
 ---
 
 ## 3. How the app drives the belly

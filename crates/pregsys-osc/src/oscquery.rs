@@ -12,6 +12,8 @@ use std::time::Duration;
 
 pub const OSCJSON_TCP: &str = "_oscjson._tcp.local.";
 const VRCHAT_PREFIX: &str = "VRChat-Client";
+/// OscGoesBrrr (toys) advertises itself under this name.
+const OGB_PREFIX: &str = "OGB";
 
 /// Where VRChat is, as found over mDNS.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -147,6 +149,8 @@ pub struct VrcWatch {
     /// Its OSCQuery showed an avatar the last time we asked (set by
     /// `Bridge::avatar_info`; false while its OSC is off).
     pub alive: bool,
+    /// OGB's OSC port on this PC, when it's running (Feel it sends toys' values there).
+    pub ogb: Option<SocketAddr>,
 }
 
 /// Asks the OSCQuery server at `port` on this PC who it is. Returns its OSC
@@ -162,11 +166,19 @@ fn local_osc_port(instance: &str, port: u16) -> Option<u16> {
     info.get("OSC_PORT").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok())
 }
 
+/// The OSC port of the OSCQuery server at `port` on this PC (OGB's HOST_INFO has no name).
+fn any_local_osc_port(port: u16) -> Option<u16> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).build().into();
+    let body = agent.get(&format!("http://127.0.0.1:{port}/?HOST_INFO")).call().ok()?.body_mut().read_to_string().ok()?;
+    let info: Value = serde_json::from_str(&body).ok()?;
+    info.get("OSC_PORT").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok())
+}
+
 fn instance_of(fullname: &str) -> &str {
     fullname.strip_suffix(OSCJSON_TCP).map(|s| s.trim_end_matches('.')).unwrap_or(fullname)
 }
 
-/// Watches mDNS for the VRChat on this PC and keeps its endpoints up to date.
+/// Watches mDNS for the VRChat on this PC (and OGB) and keeps their endpoints up to date.
 pub fn watch_vrchat(daemon: &ServiceDaemon) -> Result<Arc<Mutex<VrcWatch>>, String> {
     let state = Arc::new(Mutex::new(VrcWatch::default()));
     // HOST_INFO has the OSC port too, so only the OSCQuery service is needed.
@@ -195,11 +207,20 @@ pub fn watch_vrchat(daemon: &ServiceDaemon) -> Result<Arc<Mutex<VrcWatch>>, Stri
                         };
                         g.alive = false; // until it shows an avatar
                     }
+                    ServiceEvent::ServiceResolved(s) if instance_of(&s.fullname).starts_with(OGB_PREFIX) => {
+                        // Another PC's OGB says 127.0.0.1 too: only one that answers here counts.
+                        if let Some(osc) = any_local_osc_port(s.port) {
+                            st.lock().unwrap().ogb = Some(SocketAddr::from(([127, 0, 0, 1], osc)));
+                        }
+                    }
+                    ServiceEvent::ServiceRemoved(_, name) if instance_of(&name).starts_with(OGB_PREFIX) => {
+                        st.lock().unwrap().ogb = None;
+                    }
                     ServiceEvent::ServiceRemoved(_, name) => {
                         let mut g = st.lock().unwrap();
                         // Only ours: another PC's VRChat going away changes nothing here.
                         if g.instance.as_deref() == Some(instance_of(&name)) {
-                            *g = VrcWatch::default();
+                            *g = VrcWatch { ogb: g.ogb, ..VrcWatch::default() };
                         }
                     }
                     _ => {}

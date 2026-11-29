@@ -9,7 +9,7 @@
   import HeightDoubt from "../components/HeightDoubt.svelte";
   import LinkInfo from "../components/LinkInfo.svelte";
   import TroubleshootCard from "../components/TroubleshootCard.svelte";
-  import { app, checkForUpdate, confirmAsk, errorToast, settingsChanged, settingsSaved, toast } from "../lib/app.svelte";
+  import { app, checkForUpdate, showWhatsNew, confirmAsk, errorToast, settingsChanged, settingsSaved, toast } from "../lib/app.svelte";
   import { HEX } from "../lib/theme";
   import { api, inTauri, pickFolder, pickTextFile, saveTextFile } from "../lib/api";
   import { cycleMs, graceMs, termMs } from "../lib/fertility";
@@ -18,7 +18,7 @@
   import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, hasParam, syncLabel } from "../lib/params";
   import { humanDuration, week as weekOf } from "../lib/timeline";
   import { pregnancyFor } from "../lib/scope";
-  import type { InstanceKind, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
+  import type { HapticSettings, InstanceKind, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
   import { INSTANCE_KINDS, OPEN_KINDS } from "../lib/safety";
   import { autoPrivacyReason, syncAutoPrivacy } from "../lib/autoPrivacy.svelte";
 
@@ -90,6 +90,9 @@
   }
 
   let s = $state<Settings>(withChatRows(structuredClone($state.snapshot(app.data!.settings)) as Settings));
+  // Feel it.
+  const h = $derived(s.haptics);
+  const feelOn = $derived(h.ogb || h.controllers);
   // Changed from outside (the header's 🙈 Private pill, Troubleshooting's fixes): follow them, so a later save doesn't undo them.
   $effect(() => {
     const d = app.data?.settings;
@@ -419,6 +422,11 @@
     { v: 0.9, label: "Very likely", hint: "about 90%" },
   ];
   const status = $derived(app.status);
+
+  // Settings > Help the app: VRChat requests worth a vote (ids match `VOTES` in updates.rs).
+  const VOTES = [
+    { id: "contact-log", title: "Logs should report more Contact Info", why: "The app would know for sure who a WooHoo was with, instead of guessing from who's in the instance." },
+  ];
 
   // The search box: cards without the words hide, the rest open up.
   const filter = $state<SectionFilter>({ q: "", hits: {} });
@@ -880,6 +888,49 @@
     {#if lacks("labor")}{@render cantShow("labor", "Labor")}{/if}
   </Section>
 
+  <Section id="feel" title="📳 Feel it">
+    {#snippet extra()}<span class="pill" class:ok={feelOn} class:off={!feelOn}>{feelOn ? "on" : "off"}</span>{/snippet}
+    <span class="muted small">Feel kicks and labor: on toys through OGB (OscGoesBrrr), and as a buzz on your SteamVR controllers.</span>
+    <Toggle bind:checked={h.ogb} label="Toys (OGB)" hint="Sends to OscGoesBrrr, which drives your toys. Nothing to add to your avatar." onchange={() => commit()} />
+    {#if h.ogb}
+      <span class="small" class:muted={!!status?.ogbPort}>{status?.ogbPort ? `✅ OGB found (port ${status.ogbPort})` : "⏳ OGB isn't running (or isn't using OSCQuery)"}</span>
+      <label class="field">Strength: {Math.round(h.ogbStrength * 100)}%
+        <input type="range" min="0.1" max="1" step="0.05" bind:value={h.ogbStrength} oninput={() => commit()} />
+      </label>
+      <div class="field">
+        <strong>Set up in OGB</strong>
+        <span class="hint">On a toy, add an <strong>Avatar Parameter</strong> link and type one of these:</span>
+        <span class="hint"><code>PregnancyOSC/All</code> everything · <code>PregnancyOSC/Kick</code> · <code>PregnancyOSC/Contraction</code> · <code>PregnancyOSC/Moment</code> (water breaking, birth)</span>
+        <span class="hint">Works while you're in VRChat (OGB only listens then).</span>
+      </div>
+      <div class="row"><button class="soft small" disabled={!status?.ogbPort} onclick={() => api.testFeel(true).catch(errorToast)}>Test toys</button></div>
+    {/if}
+    <Toggle bind:checked={h.controllers} label="SteamVR controllers" hint="A buzz on your controllers. Trackers can't buzz (they have no motor)." onchange={() => commit()} />
+    {#if h.controllers}
+      <span class="small" class:muted={status?.vrBuzzReady}>{status?.vrBuzzReady ? "✅ Ready" : status?.steamvrRunning ? "⏳ Connecting to SteamVR…" : "⏳ SteamVR isn't running"}</span>
+      <div class="field">
+        <strong>Which hand</strong>
+        <div class="choices three">
+          {#each [["both", "Both"], ["left", "Left"], ["right", "Right"]] as [k, l]}
+            <button class="opt" class:on={h.hand === k} onclick={() => { h.hand = k as HapticSettings["hand"]; commit(); }}><strong>{l}</strong></button>
+          {/each}
+        </div>
+      </div>
+      <label class="field">Strength: {Math.round(h.controllerStrength * 100)}%
+        <input type="range" min="0.1" max="1" step="0.05" bind:value={h.controllerStrength} oninput={() => commit()} />
+      </label>
+      <div class="row"><button class="soft small" disabled={!status?.vrBuzzReady} onclick={() => api.testFeel(false).catch(errorToast)}>Test controllers</button></div>
+    {/if}
+    {#if feelOn}
+      <div class="field">
+        <strong>What you feel</strong>
+        <Toggle bind:checked={h.kicks} label="Kicks" hint="Stronger kicks feel stronger" onchange={() => commit()} />
+        <Toggle bind:checked={h.contractions} label="Contractions" hint="A slow wave, up and down, for each one" onchange={() => commit()} />
+        <Toggle bind:checked={h.moments} label="Big moments" hint="The water breaking, and the birth (or laying)" onchange={() => commit()} />
+      </div>
+    {/if}
+  </Section>
+
   <h3 class="cat" hidden={searching}>App</h3>
   <Section id="notifications" title="🔔 Notifications">
     {#snippet extra()}<span class="pill" class:ok={vrTargets.length > 0} class:off={vrTargets.length === 0}>VR: {vrTargets.length ? vrTargets.map((t) => VR_APP_NAMES[t]).join(" + ") : "nowhere now"}</span>{/snippet}
@@ -995,6 +1046,27 @@
         <button class="soft small" disabled={!!updating} onclick={checkNow}>{updating === "checking" ? "Checking…" : "Check for updates"}</button>
       </div>
     {/if}
+    {#if app.version}
+      <div class="row">
+        <button class="soft small" onclick={() => showWhatsNew(app.version)}>What's new in {app.version}</button>
+        <button class="soft small" onclick={() => api.openReleasePage(null).catch(errorToast)}>All updates</button>
+      </div>
+    {/if}
+  </Section>
+
+  <Section id="help-app" title="💕 Help the app">
+    <span class="muted small">Enjoying it? A star lets me know, and it helps others find the app.</span>
+    <div class="row">
+      <button class="soft small" onclick={() => api.openRepoPage().catch(errorToast)}>⭐ Star it on GitHub</button>
+      <button class="soft small" onclick={() => api.openFeedbackPage().catch(errorToast)}>💡 Make a suggestion</button>
+    </div>
+    <span class="muted small">These VRChat requests would make the app better. Vote, and add a comment saying why you'd like it (comments count more than votes).</span>
+    {#each VOTES as v (v.id)}
+      <div class="vote">
+        <div><strong class="small">{v.title}</strong><br /><span class="muted small">{v.why}</span></div>
+        <button class="soft small" onclick={() => api.openVotePage(v.id).catch(errorToast)}>Vote</button>
+      </div>
+    {/each}
   </Section>
 
   <Section id="backup" title="🗂 Backup and reset">
@@ -1388,6 +1460,7 @@
   .cat[hidden] {
     display: none;
   }
+  .vote { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .search {
     width: 100%;
   }

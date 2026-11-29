@@ -325,6 +325,8 @@ pub struct Settings {
     pub woohoo_wakes: bool,
     /// When labor starts, how long it takes, and whether it waits for the partner.
     pub labor: crate::labor::LaborSettings,
+    /// Feel it: kicks and labor as vibration (toys through OGB, SteamVR controllers).
+    pub haptics: crate::haptics::HapticSettings,
     /// Hiding the belly and holding off labor in some instance types (public, ...).
     pub safety: crate::safety::SafetySettings,
     /// Detecting WooHoos from SPS sockets.
@@ -345,6 +347,8 @@ pub struct Settings {
     pub feedback_asked_ms: Option<i64>,
     /// "Never ask again" in the feedback popup.
     pub feedback_never: bool,
+    /// The app version whose What's new pop-up was shown (it shows once after each update).
+    pub seen_version: Option<String>,
 }
 
 impl Default for Settings {
@@ -403,6 +407,7 @@ impl Default for Settings {
             kick_chart: KickChartStyle::default(),
             woohoo_wakes: true,
             labor: Default::default(),
+            haptics: Default::default(),
             safety: Default::default(),
             sps: SpsSettings::default(),
             pinned_partners: Vec::new(),
@@ -412,6 +417,7 @@ impl Default for Settings {
             first_used_ms: None,
             feedback_asked_ms: None,
             feedback_never: false,
+            seen_version: None,
         }
     }
 }

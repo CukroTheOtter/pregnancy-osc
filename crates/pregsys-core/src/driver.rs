@@ -183,6 +183,8 @@ pub struct Driver {
     forced_kick: Option<KickStrength>,
     /// Labor: when the next contraction is due.
     next_contraction_ms: Option<i64>,
+    /// Contractions since the last `take_contractions` (Feel it).
+    contractions_sent: u32,
     /// The partner was here last tick (their arrival gets a kick).
     partner_was_here: bool,
     /// A WooHoo while pregnant woke the baby up then (`wake_baby`).
@@ -239,6 +241,7 @@ impl Driver {
             kicks_sent: Vec::new(),
             forced_kick: None,
             next_contraction_ms: None,
+            contractions_sent: 0,
             partner_was_here: false,
             woke_ms: None,
             woke_debug: false,
@@ -523,6 +526,11 @@ impl Driver {
     /// Kicks sent since the last call (newest last), true = the debug button.
     pub fn take_kicks(&mut self) -> Vec<(KickStrength, bool)> {
         std::mem::take(&mut self.kicks_sent)
+    }
+
+    /// Contractions since the last call (Feel it).
+    pub fn take_contractions(&mut self) -> u32 {
+        std::mem::take(&mut self.contractions_sent)
     }
 
     /// Starts a short true-then-false pulse on an event parameter.
@@ -882,6 +890,7 @@ impl Driver {
             let due = *self.next_contraction_ms.get_or_insert(now_ms + gap);
             if now_ms >= due {
                 self.next_contraction_ms = Some(now_ms + gap);
+                self.contractions_sent += 1;
                 if let Some(c) = self.send_contraction(now_ms) {
                     self.extra.push(c);
                 }

@@ -80,12 +80,22 @@ export const api = {
   setSyncValue: (name: string, value: number) => call<void>("set_sync_value", { name, value }),
   /** Shows the belly in this instance only (Settings > Safety hides it here). */
   showBellyHere: () => call<void>("show_belly_here"),
+  /** Feel it: a test buzz on OGB (true) or the controllers (false). */
+  testFeel: (ogb: boolean) => call<void>("test_feel", { ogb }),
   defaultLogDirs: () => call<string[]>("default_log_dirs"),
   quitApp: () => call<void>("quit_app"),
   appVersion: () => call<string>("app_version"),
   checkUpdate: () => call<import("./types").UpdateInfo | null>("check_update"),
   /** Downloads and installs; the app closes and opens again. */
   installUpdate: () => call<void>("install_update"),
+  /** A version's release notes from GitHub (null: no release for it). */
+  releaseNotes: (version: string) => call<string | null>("release_notes", { version }),
+  /** A version's release page on GitHub, or all of them. */
+  /** The app's GitHub page (to star it). */
+  openRepoPage: () => call<void>("open_repo_page"),
+  /** A VRChat feature request that would help the app (Settings > Help the app). */
+  openVotePage: (id: string) => call<void>("open_vote_page", { id }),
+  openReleasePage: (version: string | null) => call<void>("open_release_page", { version }),
   simulateConception: () => call<void>("simulate_conception"),
   partnerPicture: (userId: string) => call<string | null>("partner_picture", { userId }),
   giveBirth: (id: string) => call<void>("give_birth", { id }),

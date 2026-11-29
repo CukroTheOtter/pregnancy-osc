@@ -40,6 +40,8 @@ export const app = $state({
   version: "",
   /** A newer version on GitHub, if the last check found one. */
   update: null as UpdateInfo | null,
+  /** The What's new pop-up: a version's release notes (`notes` undefined while loading, null if there are none). */
+  whatsNew: null as { version: string; notes?: string | null; failed?: boolean } | null,
   /** Problems in the save or settings (Settings > Troubleshooting; the Settings tab is outlined while there are any). */
   problems: [] as Problem[],
   /** Asks a Settings section to open and scroll into view (n changes each time). */
@@ -215,6 +217,7 @@ export async function init() {
   app.ready = true;
   startFeedbackTimer();
   app.version = await api.appVersion().catch(() => "");
+  whatsNewOnce();
   // Quietly: being offline at start-up isn't worth a toast.
   checkForUpdate().then((u) => u && toast("An update is ready ✨", `Version ${u.version} is out. Get it in Settings → Updates.`, "info", 10000)).catch(() => {});
 }
@@ -256,7 +259,7 @@ function startFeedbackTimer() {
     const now = Date.now();
     const due = s.feedbackAskedMs != null ? now - s.feedbackAskedMs >= FEEDBACK_AGAIN_MS : now - (s.firstUsedMs ?? now) >= FEEDBACK_AFTER_MS;
     // Not over another popup, and not while you're testing in debug mode.
-    if (!due || app.ask || s.debug || now - opened < FEEDBACK_SESSION_MS) return;
+    if (!due || app.ask || app.whatsNew || s.debug || now - opened < FEEDBACK_SESSION_MS) return;
     clearInterval(timer);
     void askFeedback();
   }, 60_000);
@@ -278,6 +281,24 @@ export async function askFeedback() {
   });
   if (checked) saveSetting({ feedbackNever: true }).catch(errorToast);
   if (yes) api.openFeedbackPage().catch(errorToast);
+}
+
+/** After an update: What's new, once per version (not on a new install). */
+function whatsNewOnce() {
+  const s = app.data?.settings;
+  if (!s || !app.version || s.seenVersion === app.version) return;
+  const fresh = !s.onboarded;
+  saveSetting({ seenVersion: app.version }).catch(() => {});
+  if (!fresh) showWhatsNew(app.version);
+}
+
+/** Shows a version's release notes (Settings → Updates, and after an update). */
+export function showWhatsNew(version: string) {
+  app.whatsNew = { version };
+  api
+    .releaseNotes(version)
+    .then((notes) => app.whatsNew?.version === version && (app.whatsNew = { version, notes }))
+    .catch(() => app.whatsNew?.version === version && (app.whatsNew = { version, notes: null, failed: true }));
 }
 
 /** Asks GitHub for a newer version. Throws if it can't check. */

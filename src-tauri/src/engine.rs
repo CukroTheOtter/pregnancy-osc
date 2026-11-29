@@ -45,6 +45,10 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
 struct Engine {
     app: AppHandle,
     shared: Arc<Shared>,
+    /// Feel it: what's playing on OGB's channels.
+    feel: pregsys_core::haptics::Player,
+    /// Feel it: the levels last sent to OGB (`CHANNELS`, then All) and when.
+    ogb_sent: ([f32; 4], i64),
     driver: Driver,
     bridge: Option<Bridge>,
     /// The OSC settings the bridge was started with.
@@ -178,6 +182,8 @@ impl Engine {
             last_change: None,
             app,
             shared,
+            feel: Default::default(),
+            ogb_sent: ([0.0; 4], 0),
             driver: Driver::new(mapping),
             bridge: None,
             bridge_osc: None,
@@ -256,6 +262,11 @@ impl Engine {
                 Ok(EngineCmd::DebugKick(s)) => {
                     self.trace.note("command", &format!("Debug kick: {s:?}"));
                     self.driver.kick_now(s);
+                }
+                Ok(EngineCmd::TestFeel(ogb)) => {
+                    self.trace.note("command", if ogb { "Feel it: test on OGB" } else { "Feel it: test on the controllers" });
+                    let f = pregsys_core::haptics::Feel::Kick(pregsys_core::movement::KickStrength::Extreme);
+                    self.feel_on(f, now_ms(), ogb, !ogb);
                 }
                 Ok(EngineCmd::ShowHere) => {
                     self.trace.note("command", "Show here");
@@ -354,6 +365,10 @@ impl Engine {
         }
         self.send_all(&sends);
         self.log_kicks(now);
+        for _ in 0..self.driver.take_contractions() {
+            self.feel(pregsys_core::haptics::Feel::Contraction, now);
+        }
+        self.tick_feel(now);
         self.tick_chatbox(now);
 
         // SPS sockets: enough time inside counts as a WooHoo.
@@ -841,6 +856,69 @@ impl Engine {
         }
     }
 
+    /// Feel it: something to feel, on the outputs that are on (if it's wanted).
+    fn feel(&mut self, f: pregsys_core::haptics::Feel, now: i64) {
+        let s = self.shared.data.lock().unwrap().settings.haptics.clone();
+        if f.wanted(&s) {
+            self.feel_on(f, now, s.ogb, s.controllers);
+        }
+    }
+
+    /// Plays a feel on OGB and/or the controllers.
+    fn feel_on(&mut self, f: pregsys_core::haptics::Feel, now: i64, ogb: bool, controllers: bool) {
+        if ogb {
+            self.feel.play(f, now);
+        }
+        if controllers {
+            let s = self.shared.data.lock().unwrap().settings.haptics.clone();
+            let start = Instant::now();
+            let mut q = self.shared.vr_buzz_queue.lock().unwrap();
+            for b in pregsys_core::haptics::pattern(f) {
+                q.push(crate::state::VrBuzz {
+                    start: start + Duration::from_millis(b.at_ms as u64),
+                    secs: b.ms as f32 / 1000.0,
+                    amp: b.level * s.controller_strength,
+                    hand: s.hand,
+                });
+            }
+        }
+        self.trace.note("feel", &format!("{f:?} (OGB {ogb}, controllers {controllers})"));
+    }
+
+    /// Feel it: sends OGB its levels when they change (and again each second
+    /// while one is on: OGB forgets values on an avatar change).
+    fn tick_feel(&mut self, now: i64) {
+        use pregsys_core::haptics::{ALL_ADDRESS, CHANNELS, OGB_RESEND_MS};
+        let (on, strength) = {
+            let d = self.shared.data.lock().unwrap();
+            (d.settings.haptics.ogb, d.settings.haptics.ogb_strength)
+        };
+        if !on {
+            self.feel.stop();
+        }
+        let raw = self.feel.levels(now);
+        let mut levels = [0.0f32; 4];
+        for i in 0..3 {
+            levels[i] = (raw[i] * strength).clamp(0.0, 1.0);
+        }
+        levels[3] = levels[..3].iter().cloned().fold(0.0, f32::max);
+        let (last, at) = self.ogb_sent;
+        let changed = levels != last;
+        let resend = levels[3] > 0.0 && now - at >= OGB_RESEND_MS;
+        if !changed && !resend {
+            return;
+        }
+        let Some(b) = &self.bridge else { return };
+        let addresses = CHANNELS.iter().map(|c| c.address()).chain([ALL_ADDRESS]);
+        let mut found = true;
+        for (addr, v) in addresses.zip(levels) {
+            found &= b.send_to_ogb(addr, pregsys_osc::osc::OscValue::Float(v));
+        }
+        if found {
+            self.ogb_sent = (levels, now);
+        }
+    }
+
     /// Records kicks the driver sent on the current pregnancy and tells the UI.
     fn log_kicks(&mut self, now: i64) {
         let kicks = self.driver.take_kicks();
@@ -849,6 +927,7 @@ impl Engine {
         }
         for (k, _) in &kicks {
             self.debug_chat("kicks", format!("Kick: {k:?}"));
+            self.feel(pregsys_core::haptics::Feel::Kick(*k), now);
         }
         {
             let mut d = self.shared.data.lock().unwrap();
@@ -1318,13 +1397,18 @@ impl Engine {
                     self.chat("labor", vars.clone());
                     if water_first {
                         self.chat("waterBroke", vars.clone());
+                        self.feel(pregsys_core::haptics::Feel::WaterBroke, now);
                     }
                     let body = if water_first { "Your water broke! The baby is on the way." } else { "Contractions have started." };
                     crate::notify(&self.app, if eggs { "Laying has started! 🥚" } else { "Labor has started! 🤰" }, body);
                 }
-                Event::WaterBroke => self.chat("waterBroke", vars.clone()),
+                Event::WaterBroke => {
+                    self.chat("waterBroke", vars.clone());
+                    self.feel(pregsys_core::haptics::Feel::WaterBroke, now);
+                }
                 Event::Pushing => {}
                 Event::Born { pregnancy_id } => {
+                    self.feel(pregsys_core::haptics::Feel::Birth, now);
                     // The worn avatar's pregnancy just ended: ask the one that did.
                     let laid = self.shared.data.lock().unwrap().pregnancy(&pregnancy_id).is_some_and(|p| p.eggs());
                     if laid {
@@ -1471,6 +1555,8 @@ impl Engine {
         st.vrchat_running = self.vrchat;
         st.last_heard_ms = self.last_heard_ms;
         st.steamvr_running = self.steamvr;
+        st.ogb_port = self.bridge.as_ref().and_then(|b| b.ogb()).map(|a| a.port());
+        st.vr_buzz_ready = self.shared.vr_buzz_ready.load(std::sync::atomic::Ordering::SeqCst);
         st.osc_active = self.linked;
         st.avatar_id = self.driver.avatar_id().map(str::to_string);
         st.avatar_params = self.driver.avatar_param_names().map(|p| p.to_vec());

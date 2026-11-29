@@ -99,6 +99,21 @@ export interface VrNotices {
 }
 export type VrTarget = "xsoverlay" | "ovrToolkit" | "steamvr";
 
+/** Feel it: kicks and labor as vibration (toys through OGB, SteamVR controllers). */
+export interface HapticSettings {
+  ogb: boolean;
+  /** 0 to 1. */
+  ogbStrength: number;
+  controllers: boolean;
+  /** 0 to 1. */
+  controllerStrength: number;
+  hand: "both" | "left" | "right";
+  kicks: boolean;
+  contractions: boolean;
+  /** The water breaking and the birth. */
+  moments: boolean;
+}
+
 export interface LaborSettings {
   start: LaborStart;
   /** Start labor by this week if it hasn't started (null = off). */
@@ -200,6 +215,8 @@ export interface Settings {
   /** A WooHoo while pregnant (given or received) wakes the baby up. */
   woohooWakes: boolean;
   labor: LaborSettings;
+  /** Feel it. */
+  haptics: HapticSettings;
   safety?: SafetySettings;
   /** `plugs`: your own plug inside someone counts as a WooHoo too. */
   sps: { enabled: boolean; types: Record<HoleType, boolean>; depth: number; seconds: number; gapSeconds: number; plugs?: boolean; plugTypes?: Record<PlugType, boolean> };
@@ -214,6 +231,8 @@ export interface Settings {
   feedbackAskedMs: number | null;
   /** "Never ask again" in the feedback popup. */
   feedbackNever: boolean;
+  /** The app version whose What's new pop-up was shown (it shows once after each update). */
+  seenVersion?: string | null;
 }
 
 export interface Person {
@@ -449,6 +468,10 @@ export interface Status {
   /** Earlier VRChat runs, oldest first (untilMs null: the app closed first). */
   vrchatRuns?: VrchatRun[];
   steamvrRunning: boolean;
+  /** Feel it: OGB's OSC port, when it's running. */
+  ogbPort?: number | null;
+  /** Feel it: SteamVR can buzz the controllers. */
+  vrBuzzReady?: boolean;
   /** XSOverlay is running, and OVR Toolkit's notification API answers. */
   xsoverlayRunning?: boolean;
   ovrToolkitRunning?: boolean;

@@ -1,12 +1,15 @@
-//! The app's SteamVR connection, for two things:
+//! The app's SteamVR connection, for three things:
 //! - Posture for "Resting holds off labor" (see `pregsys_core::posture`):
 //!   where your headset and waist tracker are. Read only.
 //! - SteamVR notifications, the fallback for notifications in VR (see
 //!   `vr_notify`): shown from a hidden, empty overlay that only owns them.
+//! - Feel it: buzzing the controllers (SteamVR Input: an action manifest with
+//!   one vibration action, bound to both hands for the common controllers).
 //!
 //! It connects only while SteamVR runs and one of those is wanted: as a
 //! background app for posture alone (never starts SteamVR or keeps it
-//! running), or as an overlay app when notifications are on (after checking
+//! running), or as an overlay app when notifications or controller buzzing
+//! are on (after checking
 //! SteamVR is up as a background app first, so it never starts SteamVR
 //! either). Settings changes reconnect it the right way.
 //!
@@ -22,6 +25,7 @@ pub use win::spawn;
 #[cfg(windows)]
 mod win {
     use crate::state::Shared;
+    use pregsys_core::haptics::Hand;
     use pregsys_core::posture::{MAX_STANDING_M, MIN_STANDING_M};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -37,6 +41,7 @@ mod win {
     const SETTINGS_VERSION: &[u8] = b"FnTable:IVRSettings_003\0";
     const OVERLAY_VERSION: &[u8] = b"FnTable:IVROverlay_027\0";
     const NOTIFICATIONS_VERSION: &[u8] = b"FnTable:IVRNotifications_002\0";
+    const INPUT_VERSION: &[u8] = b"FnTable:IVRInput_010\0";
     /// Standing space: the floor is at 0 (moves with playspace movers).
     const UNIVERSE_STANDING: i32 = 1;
     /// Raw tracking space: the room as set up, before any playspace mover.
@@ -71,6 +76,40 @@ mod win {
     const SET_GET_STRING: usize = 8;
     const OVERLAY_CREATE: usize = 1;
     const NOTIFICATIONS_CREATE: usize = 0;
+    const IN_SET_MANIFEST: usize = 0;
+    const IN_ACTION_SET: usize = 1;
+    const IN_ACTION: usize = 2;
+    const IN_SOURCE: usize = 3;
+    const IN_UPDATE: usize = 4;
+    const IN_HAPTIC: usize = 21;
+    /// The buzz's frequency (Hz): a soft rumble.
+    const BUZZ_HZ: f32 = 160.0;
+    /// Buzzes due this soon are handed to SteamVR now (it starts each on time).
+    const BUZZ_AHEAD: Duration = Duration::from_millis(400);
+    const ACTION_SET: &str = "/actions/pregnancy";
+    const ACTION: &str = "/actions/pregnancy/out/feel";
+    /// Controllers that get a binding for the buzz.
+    const CONTROLLER_TYPES: &[&str] =
+        &["knuckles", "vive_controller", "oculus_touch", "holographic_controller", "hpmotioncontroller", "vive_cosmos_controller", "pico_controller", "pico4_controller"];
+
+    /// `VRActiveActionSet_t`.
+    #[repr(C)]
+    struct ActiveSet {
+        set: u64,
+        restrict: u64,
+        secondary: u64,
+        _pad: u32,
+        priority: i32,
+    }
+
+    /// SteamVR Input, for the buzz.
+    struct Input {
+        table: *const usize,
+        set: u64,
+        action: u64,
+        left: u64,
+        right: u64,
+    }
 
     /// `VREvent_t` on Windows: 3 u32s, padding, then a 48-byte union.
     #[repr(C)]
@@ -116,6 +155,8 @@ mod win {
         settings: *const usize,
         /// Overlay mode only: the notifications table and our hidden overlay.
         notices: Option<(*const usize, u64)>,
+        /// Overlay mode only, when buzzing is on.
+        input: Option<Input>,
     }
 
     impl Api {
@@ -194,6 +235,31 @@ mod win {
             (count, waist)
         }
 
+        /// Keeps our action set on (once a tick, or the buzz goes nowhere).
+        fn update_input(&self) {
+            let Some(i) = &self.input else { return };
+            let f: unsafe extern "system" fn(*mut ActiveSet, u32, u32) -> i32 = unsafe { Self::f(i.table, IN_UPDATE) };
+            let mut set = ActiveSet { set: i.set, restrict: 0, secondary: 0, _pad: 0, priority: 0 };
+            unsafe { f(&mut set, std::mem::size_of::<ActiveSet>() as u32, 1) };
+        }
+
+        /// Buzzes one or both controllers, starting `delay` seconds from now.
+        fn buzz(&self, delay: f32, secs: f32, amp: f32, hand: Hand) {
+            let Some(i) = &self.input else { return };
+            let f: unsafe extern "system" fn(u64, f32, f32, f32, f32, u64) -> i32 = unsafe { Self::f(i.table, IN_HAPTIC) };
+            let hands: &[u64] = match hand {
+                Hand::Both => &[i.left, i.right],
+                Hand::Left => &[i.left],
+                Hand::Right => &[i.right],
+            };
+            for &h in hands {
+                let e = unsafe { f(i.action, delay, secs, BUZZ_HZ, amp.clamp(0.0, 1.0), h) };
+                if e != 0 {
+                    log::warn!("SteamVR: buzz error {e}");
+                }
+            }
+        }
+
         /// Shows a notification in the headset (overlay mode only).
         fn notify(&self, text: &str) -> Result<(), String> {
             let Some((table, overlay)) = self.notices else { return Err("not connected for notifications".into()) };
@@ -225,9 +291,71 @@ mod win {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    /// Writes the action manifest (and its bindings) for the buzz; returns its path.
+    fn write_manifest() -> Result<std::path::PathBuf, String> {
+        let dir = std::env::temp_dir().join("pregnancy-osc-steamvr");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let haptics = serde_json::json!([
+            { "output": ACTION, "path": "/user/hand/left/output/haptic" },
+            { "output": ACTION, "path": "/user/hand/right/output/haptic" },
+        ]);
+        let mut defaults = Vec::new();
+        for t in CONTROLLER_TYPES {
+            let file = format!("bindings_{t}.json");
+            let binding = serde_json::json!({
+                "controller_type": t,
+                "description": "Pregnancy OSC: kicks and labor as a buzz",
+                "name": "Pregnancy OSC",
+                "bindings": { ACTION_SET: { "haptics": haptics } },
+            });
+            std::fs::write(dir.join(&file), binding.to_string()).map_err(|e| e.to_string())?;
+            defaults.push(serde_json::json!({ "controller_type": t, "binding_url": file }));
+        }
+        let manifest = serde_json::json!({
+            "default_bindings": defaults,
+            "actions": [{ "name": ACTION, "type": "vibration" }],
+            "action_sets": [{ "name": ACTION_SET, "usage": "leftright" }],
+            "localization": [{ "language_tag": "en_US", ACTION_SET: "Pregnancy OSC", ACTION: "Kicks and labor" }],
+        });
+        let path = dir.join("actions.json");
+        std::fs::write(&path, manifest.to_string()).map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+
+    /// SteamVR Input with our one vibration action.
+    fn connect_input(iface: GetIfaceFn) -> Result<Input, String> {
+        let mut err = 0;
+        let table = unsafe { iface(INPUT_VERSION.as_ptr(), &mut err) } as *const usize;
+        if table.is_null() || err != 0 {
+            return Err(format!("SteamVR has no input (error {err})"));
+        }
+        let path = write_manifest()?;
+        let c = |s: &str| format!("{s}\0");
+        let set_manifest: unsafe extern "system" fn(*const u8) -> i32 = unsafe { Api::f(table, IN_SET_MANIFEST) };
+        let e = unsafe { set_manifest(c(&path.to_string_lossy()).as_ptr()) };
+        if e != 0 {
+            return Err(format!("SteamVR didn't take the action manifest (error {e})"));
+        }
+        let handle = |slot: usize, name: &str| -> Result<u64, String> {
+            let f: unsafe extern "system" fn(*const u8, *mut u64) -> i32 = unsafe { Api::f(table, slot) };
+            let mut h = 0u64;
+            let e = unsafe { f(c(name).as_ptr(), &mut h) };
+            if e == 0 { Ok(h) } else { Err(format!("SteamVR input error {e} for {name}")) }
+        };
+        Ok(Input {
+            table,
+            set: handle(IN_ACTION_SET, ACTION_SET)?,
+            action: handle(IN_ACTION, ACTION)?,
+            left: handle(IN_SOURCE, "/user/hand/left")?,
+            right: handle(IN_SOURCE, "/user/hand/right")?,
+        })
+    }
+
     /// Loads OpenVR and connects (only while SteamVR runs). For notifications
-    /// it connects as an overlay app with a hidden overlay to own them.
-    fn connect(app: &AppHandle, notices: bool) -> Result<Api, String> {
+    /// (and the buzz) it connects as an overlay app, with a hidden overlay to
+    /// own the notifications.
+    fn connect(app: &AppHandle, notices: bool, buzz: bool) -> Result<Api, String> {
+        let overlay_app = notices || buzz;
         let dll = app.path().resource_dir().map_err(|e| e.to_string())?.join("openvr_api.dll");
         let lib = unsafe { LoadLibraryW(wide(&dll.to_string_lossy()).as_ptr()) };
         if lib.is_null() {
@@ -244,7 +372,7 @@ mod win {
         if err != 0 {
             return Err(format!("SteamVR said no (error {err})"));
         }
-        if notices {
+        if overlay_app {
             unsafe { shutdown() };
             unsafe { init(&mut err, APP_OVERLAY) };
             if err != 0 {
@@ -257,7 +385,14 @@ mod win {
             unsafe { shutdown() };
             return Err(format!("SteamVR is too old (error {err})"));
         }
-        let mut api = Api { shutdown, sys, settings, notices: None };
+        let mut api = Api { shutdown, sys, settings, notices: None, input: None };
+        if buzz {
+            // Buzzing failing shouldn't stop posture or notices.
+            match connect_input(iface) {
+                Ok(i) => api.input = Some(i),
+                Err(e) => log::warn!("SteamVR: {e}"),
+            }
+        }
         if notices {
             let overlay = unsafe { iface(OVERLAY_VERSION.as_ptr(), &mut err) } as *const usize;
             let table = unsafe { iface(NOTIFICATIONS_VERSION.as_ptr(), &mut err) } as *const usize;
@@ -289,30 +424,38 @@ mod win {
         posture: bool,
         /// SteamVR notifications are on (Settings > Notifications > In VR).
         notices: bool,
+        /// Feel it: buzz the controllers.
+        buzz: bool,
     }
 
     /// None while SteamVR isn't running or nothing needs it.
     fn want(shared: &Shared) -> Option<Want> {
         let w = {
             let s = &shared.data.lock().unwrap().settings;
-            Want { posture: s.labor.resting_holds && s.vr_posture, notices: s.vr_notices.steamvr }
+            Want { posture: s.labor.resting_holds && s.vr_posture, notices: s.vr_notices.steamvr, buzz: s.haptics.controllers }
         };
         let running = shared.status.lock().unwrap().steamvr_running;
-        (running && (w.posture || w.notices)).then_some(w)
+        (running && (w.posture || w.notices || w.buzz)).then_some(w)
     }
 
     fn run(app: AppHandle, shared: Arc<Shared>) {
         loop {
             std::thread::sleep(RETRY);
-            let Some(w) = want(&shared) else { continue };
-            let api = match connect(&app, w.notices) {
+            let Some(w) = want(&shared) else {
+                // Nothing will play them: old buzzes would all go off at once later.
+                shared.vr_buzz_queue.lock().unwrap().clear();
+                continue;
+            };
+            let api = match connect(&app, w.notices, w.buzz) {
                 Ok(a) => a,
                 Err(e) => {
                     log::warn!("SteamVR: {e}");
                     continue;
                 }
             };
+            shared.vr_buzz_ready.store(api.input.is_some(), std::sync::atomic::Ordering::SeqCst);
             session(&shared, &api, w);
+            shared.vr_buzz_ready.store(false, std::sync::atomic::Ordering::SeqCst);
             *shared.vr_posture.lock().unwrap() = None;
             unsafe { (api.shutdown)() };
         }
@@ -353,6 +496,10 @@ mod win {
             if w.notices {
                 show_notices(shared, api);
             }
+            if api.input.is_some() {
+                api.update_input();
+                play_buzzes(shared, api);
+            }
             std::thread::sleep(TICK);
         }
     }
@@ -366,6 +513,24 @@ mod win {
                     log::warn!("SteamVR: {e}");
                 }
             }
+        }
+    }
+
+    /// Hands SteamVR the buzzes due soon, each starting on time.
+    fn play_buzzes(shared: &Shared, api: &Api) {
+        let now = Instant::now();
+        let due: Vec<_> = {
+            let mut q = shared.vr_buzz_queue.lock().unwrap();
+            let (due, later): (Vec<_>, Vec<_>) = q.drain(..).partition(|b| b.start <= now + BUZZ_AHEAD);
+            *q = later;
+            due
+        };
+        for b in due {
+            // Long late (SteamVR was busy): skip it rather than buzz out of time.
+            if now.saturating_duration_since(b.start) > Duration::from_secs(1) {
+                continue;
+            }
+            api.buzz(b.start.saturating_duration_since(now).as_secs_f32(), b.secs, b.amp, b.hand);
         }
     }
 

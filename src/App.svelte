@@ -9,6 +9,7 @@
   import { autoPrivacy, autoPrivacyReason } from "./lib/autoPrivacy.svelte";
   import Toasts from "./components/Toasts.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
+  import WhatsNew from "./components/WhatsNew.svelte";
   import AvatarPic from "./components/AvatarPic.svelte";
   import LinkInfo from "./components/LinkInfo.svelte";
   import Home from "./views/Home.svelte";
@@ -195,6 +196,7 @@
 <!-- Easter egg: stretch the window wide and someone peeks in from the corner. -->
 <img class="peek" src="/pooky.webp" alt="" aria-hidden="true" width="400" height="400" draggable="false" />
 
+<WhatsNew />
 <ConfirmDialog />
 <Toasts />
 

@@ -172,6 +172,8 @@ pub fn run() {
                 vr_posture: Mutex::new(None),
                 vr_set_height: Mutex::new(None),
                 vr_notice_queue: Mutex::new(Vec::new()),
+                vr_buzz_queue: Mutex::new(Vec::new()),
+                vr_buzz_ready: Default::default(),
             });
             app.manage(shared.clone());
 
@@ -255,6 +257,7 @@ pub fn run() {
             commands::open_path,
             commands::set_sync_value,
             commands::show_belly_here,
+            commands::test_feel,
             commands::open_system_page,
             commands::open_feedback_page,
             commands::open_troubleshooting,
@@ -288,6 +291,10 @@ pub fn run() {
             updates::app_version,
             updates::check_update,
             updates::install_update,
+            updates::release_notes,
+            updates::open_release_page,
+            updates::open_repo_page,
+            updates::open_vote_page,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Pregnancy OSC");

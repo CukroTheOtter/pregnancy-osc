@@ -7,6 +7,7 @@ pub mod check;
 pub mod controls;
 pub mod driver;
 pub mod fertility;
+pub mod haptics;
 pub mod instance;
 pub mod labor;
 pub mod logparse;

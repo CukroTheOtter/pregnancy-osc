@@ -64,6 +64,8 @@ pub struct BridgeStatus {
 
 pub struct Bridge {
     sender: OscSender,
+    /// To OGB (Feel it), its own socket so VRChat's target never changes.
+    ogb_sender: OscSender,
     receiver: OscReceiver,
     /// VRChat's plain output port (9001), when free. VRChat sends there even
     /// when it hasn't found us over OSCQuery (it only looks at start-up or when
@@ -98,6 +100,7 @@ impl Bridge {
         // Automatic mode: VRChat's own port, not the (hidden) fixed send port.
         let fallback = if cfg.use_oscquery { SocketAddr::from(([127, 0, 0, 1], VRCHAT_IN_PORT)) } else { resolve(&cfg.send_host, cfg.send_port) };
         let sender = OscSender::new(fallback).map_err(|e| format!("cannot open OSC send socket: {e}"))?;
+        let ogb_sender = OscSender::new(fallback).map_err(|e| format!("cannot open OSC send socket: {e}"))?;
         let mut note = None;
 
         if cfg.use_oscquery {
@@ -105,7 +108,7 @@ impl Bridge {
                 Ok((receiver, service, daemon, vrc)) => {
                     // Always VRChat's own port, not the fixed-mode listen port.
                     let backup = (cfg.recv_port != 0).then(|| OscReceiver::bind("127.0.0.1", VRCHAT_OUT_PORT).ok()).flatten();
-                    return Ok(Self { sender, receiver, backup, fallback, vrc: Some(vrc), _service: Some(service), _daemon: Some(daemon), note: None });
+                    return Ok(Self { sender, ogb_sender, receiver, backup, fallback, vrc: Some(vrc), _service: Some(service), _daemon: Some(daemon), note: None });
                 }
                 Err(e) => note = Some(format!("OSCQuery unavailable ({e}); using plain ports.")),
             }
@@ -118,7 +121,7 @@ impl Bridge {
             Ok(d) => (oscquery::watch_vrchat(&d).ok(), Some(d)),
             Err(_) => (None, None),
         };
-        Ok(Self { sender, receiver, backup: None, fallback, vrc, _service: None, _daemon: daemon, note })
+        Ok(Self { sender, ogb_sender, receiver, backup: None, fallback, vrc, _service: None, _daemon: daemon, note })
     }
 
     #[allow(clippy::type_complexity)]
@@ -174,6 +177,21 @@ impl Bridge {
     pub fn send(&self, addr: &str, value: OscValue) {
         // UDP to a closed port is not an error worth reporting.
         let _ = self.sender.send(addr, &value);
+    }
+
+    /// OGB's OSC address, when it's running on this PC.
+    pub fn ogb(&self) -> Option<SocketAddr> {
+        self.vrc.as_ref().and_then(|v| v.lock().unwrap().ogb)
+    }
+
+    /// Sends one value to OGB (not VRChat). False when OGB isn't found.
+    pub fn send_to_ogb(&self, addr: &str, value: OscValue) -> bool {
+        let Some(t) = self.ogb() else { return false };
+        if self.ogb_sender.target() != t {
+            self.ogb_sender.set_target(t);
+        }
+        let _ = self.ogb_sender.send(addr, &value);
+        true
     }
 
     /// Shows text in VRChat's chatbox right away (not in the typing box).

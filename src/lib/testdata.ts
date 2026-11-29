@@ -79,6 +79,7 @@ export function defaultSettings(): Settings {
     autoAddAvatars: true,
     closeToTray: true,
     labor: { start: "random", induceWeek: null, minutes: 20, waitsForPartner: false, woohooStarts: false, quietEarly: false, restingHolds: false, hatchHours: 72 },
+    haptics: { ogb: false, ogbStrength: 1, controllers: false, controllerStrength: 0.6, hand: "both", kicks: true, contractions: true, moments: true },
     safety: { hideBellyIn: ["public", "groupPublic"], laborWaitsIn: ["public", "groupPublic"], hideInSafeMode: true },
     sps: { enabled: true, types: { vaginal: true, anal: false, oral: false, other: false }, depth: 0.3, seconds: 20, gapSeconds: 120, plugs: false, plugTypes: { body: true, toy: false, other: false } },
     pinnedPartners: [],
@@ -87,6 +88,7 @@ export function defaultSettings(): Settings {
     firstUsedMs: null,
     feedbackAskedMs: null,
     feedbackNever: false,
+    seenVersion: null,
   };
 }
 

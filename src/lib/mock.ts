@@ -128,6 +128,8 @@ function status(): Status {
     vrchatUntilMs: null,
     vrchatRuns: [{ sinceMs: mockVrchatSince - 26 * 3_600_000, untilMs: mockVrchatSince - 22 * 3_600_000 }],
     steamvrRunning: false,
+    ogbPort: 33776,
+    vrBuzzReady: false,
     xsoverlayRunning: false,
     ovrToolkitRunning: false,
     recordingApp: null,
@@ -752,6 +754,10 @@ export const mock = {
     data.syncValues = { ...data.syncValues, [name]: value };
     changed();
   },
+  // The preview can't buzz anything: say what would happen.
+  async test_feel({ ogb }: { ogb: boolean }) {
+    console.info(`[preview] Feel it: test buzz on ${ogb ? "OGB" : "the controllers"}`);
+  },
   async show_belly_here() {
     shownHere = data.instance.instance;
     changed();
@@ -793,6 +799,22 @@ export const mock = {
     return { version: "0.2.0", notes: "Browser preview: a pretend update." };
   },
   async install_update() {},
+  async release_notes({ version }: { version: string }) {
+    return `Version ${version}: browser preview
+
+- Movement: pick Line, Dots or Bars on the kick chart.
+- Switching avatars: no more belly flash.
+- Home: a Quit app button at the bottom.`;
+  },
+  async open_repo_page() {
+    window.open("https://github.com/CukroTheOtter/pregnancy-osc", "_blank");
+  },
+  async open_vote_page({ id }: { id: string }) {
+    if (id === "contact-log") window.open("https://feedback.vrchat.com/feature-requests/p/logs-should-report-more-contact-info", "_blank");
+  },
+  async open_release_page({ version }: { version: string | null }) {
+    window.open(`https://github.com/CukroTheOtter/pregnancy-osc/releases${version ? `/tag/v${version}` : ""}`, "_blank");
+  },
   // The browser preview has no network access to VRChat; show letters.
   async partner_picture() {
     return null;

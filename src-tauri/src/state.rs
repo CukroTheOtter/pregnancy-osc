@@ -29,6 +29,8 @@ pub enum EngineCmd {
     DebugKick(pregsys_core::movement::KickStrength),
     /// Debug: pretend your plug was inside someone long enough (giving).
     DebugGive,
+    /// Feel it: a test buzz on OGB (true) or the controllers (false).
+    TestFeel(bool),
     /// Show the belly in this instance (Settings > Safety hides it here).
     ShowHere,
     /// Exit: hand off to the avatar, save, then reply.
@@ -118,6 +120,10 @@ pub struct Status {
     /// SteamVR has said resting (by height) for 10 minutes while your avatar
     /// stands: the saved height may be off.
     pub vr_height_doubt: bool,
+    /// Feel it: OGB's OSC port, when it's running (found over OSCQuery).
+    pub ogb_port: Option<u16>,
+    /// Feel it: SteamVR is connected and can buzz the controllers.
+    pub vr_buzz_ready: bool,
     /// SteamVR: full-body trackers, and whether one is set as your waist.
     pub vr_trackers: u32,
     pub vr_waist: bool,
@@ -179,6 +185,21 @@ pub struct Shared {
     pub vr_set_height: Mutex<Option<std::sync::mpsc::Sender<Result<f32, String>>>>,
     /// Notices waiting for the SteamVR thread to show (see `vr_notify`).
     pub vr_notice_queue: Mutex<Vec<(String, std::time::Instant)>>,
+    /// Feel it: controller buzzes waiting for the SteamVR thread (it starts
+    /// each one at its time, so they can be queued ahead).
+    pub vr_buzz_queue: Mutex<Vec<VrBuzz>>,
+    /// Feel it: SteamVR is connected and can buzz the controllers.
+    pub vr_buzz_ready: AtomicBool,
+}
+
+/// One controller buzz for the SteamVR thread.
+#[derive(Debug, Clone, Copy)]
+pub struct VrBuzz {
+    pub start: std::time::Instant,
+    pub secs: f32,
+    /// 0 to 1.
+    pub amp: f32,
+    pub hand: pregsys_core::haptics::Hand,
 }
 
 impl Shared {

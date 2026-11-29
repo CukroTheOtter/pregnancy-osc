@@ -40,6 +40,12 @@ pub fn set_sync_value(app: AppHandle, s: S, name: String, value: f64) {
     let _ = app.emit("data-changed", ());
 }
 
+/// Feel it: a test buzz on OGB (true) or the controllers (false).
+#[tauri::command]
+pub fn test_feel(s: S, ogb: bool) {
+    s.send(EngineCmd::TestFeel(ogb));
+}
+
 /// Shows the belly in this instance only (Settings > Safety hides it here).
 #[tauri::command]
 pub fn show_belly_here(s: S) {

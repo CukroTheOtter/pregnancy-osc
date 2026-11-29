@@ -110,6 +110,7 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 | Exactly one other person in the instance, nobody left for 10 min | Other parent shown as **Guessed**, with confirm or change. |
 | More people, or joins/leaves | Other parent **Unknown**, with a list of who was in that instance to pick from. |
 | Eggs on for an avatar (Avatars) | Labor skips the water breaking (`Pregnancy/Labor` never sends 2), the eggs are laid, then hatch after a while (Settings > Labor and birth, 3 days by default; Home has **Hatch now**). See [docs/eggs.md](docs/eggs.md). |
+| Feel it on (Settings) | Kicks, contractions, the water breaking and the birth buzz your SteamVR controllers, and/or go to OGB (OscGoesBrrr) for toys: in OGB, point a toy at `PregnancyOSC/All` (or `Kick`, `Contraction`, `Moment`) with an Avatar Parameter link. Nothing to add to the avatar. See [docs/osc-parameters.md](docs/osc-parameters.md#2e-sent-to-ogb-feel-it-not-to-vrchat). |
 | App closes | Sends the final belly value and releases the app-active flag. |
 
 ---
@@ -204,5 +205,6 @@ cargo run -p belly-cli -- --listen 10               # print what VRChat sends
 These couldn't be checked without real hardware or software:
 - **In VRChat:** OSCQuery discovery, parameter writes, `/avatar/change`, and in-game conception.
 - **Real VRChat logs:** the parser is built from known log lines plus made-up samples. Please send a few real lines (joins, leaves, avatar switches) from Windows and Proton so the fixtures can match reality.
+- **Feel it:** controller buzzing (SteamVR Input, an action manifest written to the temp folder) and OGB picking up `PregnancyOSC/*` were built from the OpenVR headers and OGB's source, not tried on real hardware yet.
 - **SteamVR autostart:** the manifest registration is standard, but where SteamVR stores the "autolaunch" setting isn't documented. There's a manual fallback (see the checklist).
 - **Linux and Flatpak:** not built or run yet. The tray needs libayatana-appindicator, which the Flatpak runtime may not include; without it the app still works (closing the window quits).
