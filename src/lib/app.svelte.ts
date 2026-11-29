@@ -3,6 +3,7 @@
 import { api, listen } from "./api";
 import type { AppData, Pregnancy, PendingConception, Problem, Settings, Status, UpdateInfo } from "./types";
 import { ownerAvatar, pendingFor, pregnancyAvatar, pregnancyFor } from "./scope";
+import { whatsNewDue } from "./notes";
 import { ACHIEVEMENTS } from "./achievements";
 import { syncAutoPrivacy } from "./autoPrivacy.svelte";
 
@@ -285,11 +286,13 @@ export async function askFeedback() {
 
 /** After an update: What's new, once per version (not on a new install). */
 function whatsNewOnce() {
-  const s = app.data?.settings;
-  if (!s || !app.version || s.seenVersion === app.version) return;
-  const fresh = !s.onboarded;
+  const d = app.data;
+  if (!d || !app.version) return;
+  const used = d.funLog.length > 0 || d.pregnancies.length > 0 || Object.keys(d.avatars).length > 0;
+  const due = whatsNewDue(d.settings.seenVersion ?? null, app.version, used);
+  if (due === "none") return;
   saveSetting({ seenVersion: app.version }).catch(() => {});
-  if (!fresh) showWhatsNew(app.version);
+  if (due === "show") showWhatsNew(app.version);
 }
 
 /** Shows a version's release notes (Settings → Updates, and after an update). */

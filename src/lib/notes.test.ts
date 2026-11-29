@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { noteBlocks } from "./notes";
+import { noteBlocks, whatsNewDue } from "./notes";
+
+describe("what's new after a start", () => {
+  it("shows after an update, once", () => {
+    expect(whatsNewDue("0.18.0", "0.19.0", true)).toBe("show");
+    expect(whatsNewDue("0.19.0", "0.19.0", true)).toBe("none");
+  });
+
+  it("shows for people who used the app before it had this", () => {
+    expect(whatsNewDue(null, "0.19.0", true)).toBe("show");
+  });
+
+  it("stays quiet on a new install", () => {
+    expect(whatsNewDue(null, "0.19.0", false)).toBe("quiet");
+  });
+});
 
 describe("release notes", () => {
   it("turns a title and dashes into a titled list", () => {

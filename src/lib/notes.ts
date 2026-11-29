@@ -2,6 +2,15 @@
 
 export type NoteBlock = { kind: "title" | "text"; text: string } | { kind: "list"; items: string[] };
 
+/**
+ * After a start: show What's new ("show"), only note the version ("quiet": a
+ * new install, nothing used yet), or nothing ("none": already seen).
+ */
+export function whatsNewDue(seen: string | null, version: string, used: boolean): "show" | "quiet" | "none" {
+  if (seen === version) return "none";
+  return seen === null && !used ? "quiet" : "show";
+}
+
 /** Lines starting with "- " or "* " become a list; a short first line above a list is its title. */
 export function noteBlocks(notes: string): NoteBlock[] {
   const out: NoteBlock[] = [];
