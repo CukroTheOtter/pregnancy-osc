@@ -172,6 +172,8 @@ pub struct VrPosture {
 }
 
 pub struct Shared {
+    /// Shocker limits, shared by the engine and the test-shock button.
+    pub pi_limiter: Mutex<pregsys_core::haptics::PiLimiter>,
     /// PiShock: its account details and sender (Settings > Feel it).
     pub pishock: std::sync::Arc<crate::pishock::PiShock>,
     pub data: Mutex<AppData>,

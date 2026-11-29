@@ -65,15 +65,36 @@ pub async fn find_shockers(s: S<'_>, link: pregsys_core::haptics::ShockerLink) -
     tauri::async_runtime::spawn_blocking(move || pi.find(link)).await.map_err(|e| e.to_string())?
 }
 
-/// Test buttons: a short vibrate or a beep on one shocker, never a shock.
-/// Returns what the service said.
+/// Test buttons: a short vibrate, a beep, or a test shock on one shocker.
+/// A test shock only on a shocker that may shock, while shocks are armed,
+/// outside Safe Mode, at your shock strength for 1 s, and within the shared
+/// limits (it counts toward them). Returns what the service said.
 #[tauri::command]
 pub async fn test_pishock(s: S<'_>, key: String, op: pregsys_core::haptics::PiOp) -> R<String> {
     use pregsys_core::haptics::{PiCmd, PiOp};
-    if !matches!(op, PiOp::Vibrate | PiOp::Beep) {
-        return Err("The app only tests with a vibrate or a beep, never a shock.".into());
+    if op == PiOp::Stop {
+        return Err("Not a test.".into());
     }
-    let intensity = s.data.lock().unwrap().settings.haptics.pishock.vibrate;
+    let (vibrate, shock_max, safe_mode) = {
+        let d = s.data.lock().unwrap();
+        (d.settings.haptics.pishock.vibrate, d.settings.haptics.pishock.shock_max, d.settings.read_logs && d.instance.safe_mode)
+    };
+    let intensity = if op == PiOp::Shock {
+        if safe_mode {
+            return Err("VRChat's Safe Mode is on: no shocks.".into());
+        }
+        if !s.pishock.armed.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("Arm shocks first.".into());
+        }
+        if !s.pishock.role(&key).is_some_and(|r| r.on && r.shocks) {
+            return Err("This shocker isn't set to ⚡ May shock.".into());
+        }
+        s.pi_limiter.lock().unwrap().try_shock(now_ms())?;
+        log::info!("Shocker: test shock at {shock_max}");
+        shock_max
+    } else {
+        vibrate
+    };
     let pi = s.pishock.clone();
     tauri::async_runtime::spawn_blocking(move || pi.operate_now(&key, PiCmd { op, intensity, ms: 1_000 })).await.map_err(|e| e.to_string())?
 }

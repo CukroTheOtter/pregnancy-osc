@@ -49,8 +49,6 @@ struct Engine {
     feel: pregsys_core::haptics::Player,
     /// Feel it: the levels last sent to OGB (`CHANNELS`, then All) and when.
     ogb_sent: ([f32; 4], i64),
-    /// Feel it: PiShock's spacing and shock limits.
-    pi_limiter: pregsys_core::haptics::PiLimiter,
     /// VRChat's Safe Mode was on last check (its start stops everything).
     panic_was: bool,
     driver: Driver,
@@ -188,7 +186,6 @@ impl Engine {
             shared,
             feel: Default::default(),
             ogb_sent: ([0.0; 4], 0),
-            pi_limiter: Default::default(),
             panic_was: false,
             driver: Driver::new(mapping),
             bridge: None,
@@ -881,7 +878,8 @@ impl Engine {
             let armed = self.shared.pishock.armed.load(std::sync::atomic::Ordering::SeqCst) && self.shared.pishock.may_shock(link, f);
             let cmd = pregsys_core::haptics::pishock_cmd(f, &s.pishock, armed);
             // The limits are shared: one count for every shocker.
-            if let Some(cmd) = self.pi_limiter.allow(cmd, s.pishock.vibrate, now) {
+            let allowed = self.shared.pi_limiter.lock().unwrap().allow(cmd, s.pishock.vibrate, now);
+            if let Some(cmd) = allowed {
                 let vibrate = pregsys_core::haptics::pishock_cmd(f, &s.pishock, false);
                 self.trace.note("pishock", &format!("{f:?}: {:?} {} for {} ms ({link:?})", cmd.op, cmd.intensity, cmd.ms));
                 self.shared.pishock.send(f, link, cmd, vibrate);

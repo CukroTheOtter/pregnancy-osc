@@ -211,7 +211,18 @@
     }
     commit();
   }
-  async function testPi(x: ShockerView, op: "vibrate" | "beep") {
+  async function testPi(x: ShockerView, op: "vibrate" | "beep" | "shock") {
+    if (op === "shock") {
+      const yes = await confirmAsk({
+        title: `Test shock on ${x.name}? ⚡`,
+        text: `One shock at ${Math.min(h.pishock.shockMax, SHOCK_HARD_MAX)} intensity for 1 second, right now.
+
+It counts toward the limits (one a minute, 10 an hour).`,
+        ok: "Shock now",
+        danger: true,
+      });
+      if (!yes) return;
+    }
     piBusy = true;
     try {
       piMsg = `✅ ${await api.testPishock(x.key, op)}`;
@@ -1111,7 +1122,11 @@
               <div class="row">
                 <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi(x, "vibrate")}>Test vibrate</button>
                 <button class="soft small" disabled={piBusy || !status?.pishockReady} onclick={() => testPi(x, "beep")}>Test beep</button>
+                {#if x.role.shocks}
+                  <button class="soft small danger" disabled={piBusy || !status?.pishockReady || !status?.pishockArmed} title={status?.pishockArmed ? "" : "Arm shocks first"} onclick={() => testPi(x, "shock")}>Test shock ⚡</button>
+                {/if}
               </div>
+              {#if x.role.shocks && !status?.pishockArmed}<span class="hint">Test shock works once shocks are armed (below).</span>{/if}
             {/if}
           </div>
         {:else}

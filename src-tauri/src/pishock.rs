@@ -395,6 +395,11 @@ impl PiShock {
         std::fs::write(p, sealed).map_err(|e| format!("Couldn't save the shocker details: {e}"))
     }
 
+    /// One shocker's role (None: not in the list).
+    pub fn role(&self, key: &str) -> Option<ShockerRole> {
+        self.account.lock().unwrap().shockers.iter().find(|s| s.key == key).map(|s| s.role.clone())
+    }
+
     /// Some shocker on this link that's on wants this feel.
     pub fn wanted(&self, link: ShockerLink, f: Feel) -> bool {
         self.account.lock().unwrap().shockers.iter().any(|s| s.link == link && s.role.wants(f))

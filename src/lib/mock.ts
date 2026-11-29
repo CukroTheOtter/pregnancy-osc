@@ -20,6 +20,7 @@ const mockPiReady = () => {
   return login && mockPi.shockers.some((x) => x.link === link && x.role.on);
 };
 let mockPiArmed = false;
+let mockLastTestShock = 0;
 type Listener = (payload: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
 
@@ -827,6 +828,12 @@ export const mock = {
   async test_pishock({ key, op }: { key: string; op: string }) {
     if (!mockPiReady()) throw "Fill in the login details first.";
     const x = mockPi.shockers.find((y) => y.key === key);
+    if (op === "shock") {
+      if (!mockPiArmed) throw "Arm shocks first.";
+      if (!x?.role.on || !x.role.shocks) throw "This shocker isn't set to ⚡ May shock.";
+      if (Date.now() - mockLastTestShock < 60_000) throw `At most one shock a minute: wait ${Math.ceil((60_000 - (Date.now() - mockLastTestShock)) / 1000)} more seconds.`;
+      mockLastTestShock = Date.now();
+    }
     return `Preview: would ${op} ${x?.name ?? "?"} (nothing sent)`;
   },
   async arm_pishock({ on }: { on: boolean }) {

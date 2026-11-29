@@ -242,6 +242,24 @@ impl PiLimiter {
         self.last_ms = Some(now_ms);
         Some(cmd)
     }
+
+    /// A test shock: allowed now only within the same limits (it counts
+    /// toward them). Otherwise why not, in plain words.
+    pub fn try_shock(&mut self, now_ms: i64) -> Result<(), String> {
+        if self.last_ms.is_some_and(|t| now_ms - t < PI_GAP_MS) {
+            return Err("Too soon after the last one. Try again in a few seconds.".into());
+        }
+        self.shocks.retain(|&t| now_ms - t < 3_600_000);
+        if let Some(&t) = self.shocks.last().filter(|&&t| now_ms - t < SHOCK_GAP_MS) {
+            return Err(format!("At most one shock a minute: wait {} more seconds.", (SHOCK_GAP_MS - (now_ms - t) + 999) / 1000));
+        }
+        if self.shocks.len() >= SHOCKS_PER_HOUR {
+            return Err(format!("That's {SHOCKS_PER_HOUR} shocks this hour, the most the app sends."));
+        }
+        self.shocks.push(now_ms);
+        self.last_ms = Some(now_ms);
+        Ok(())
+    }
 }
 
 /// Something to feel.
@@ -419,6 +437,21 @@ mod tests {
         // The web API only takes whole seconds: a short kick is a second there.
         assert_eq!(pishock_cmd(Feel::Kick(KickStrength::Weak), &wild, false).secs(), 1);
         assert_eq!(PiCmd::STOP.safe(), PiCmd::STOP);
+    }
+
+    #[test]
+    fn test_shocks_count_and_are_refused_past_the_limits() {
+        let mut l = PiLimiter::default();
+        assert!(l.try_shock(0).is_ok());
+        assert!(l.try_shock(PI_GAP_MS).unwrap_err().contains("one shock a minute"));
+        // A test shock counts for the real ones too.
+        let shock = PiCmd { op: PiOp::Shock, intensity: 10, ms: SHOCK_MS };
+        assert_eq!(l.allow(shock, 30, 2 * PI_GAP_MS).unwrap().op, PiOp::Vibrate);
+        let mut l = PiLimiter::default();
+        for i in 0..SHOCKS_PER_HOUR as i64 {
+            assert!(l.try_shock(i * SHOCK_GAP_MS).is_ok());
+        }
+        assert!(l.try_shock(SHOCKS_PER_HOUR as i64 * SHOCK_GAP_MS).unwrap_err().contains("this hour"));
     }
 
     #[test]

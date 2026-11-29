@@ -156,6 +156,7 @@ pub fn run() {
 
             let pishock = pishock::PiShock::new(data_dir.clone(), store.is_read_only());
             let shared = Arc::new(Shared {
+                pi_limiter: Mutex::new(Default::default()),
                 pishock,
                 data: Mutex::new(data),
                 store,
