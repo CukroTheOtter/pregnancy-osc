@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, errorToast } from "../lib/app.svelte";
   import { api } from "../lib/api";
-  import { busiest, HOUR_MS, kickBins, kickHours, pickSession, smoothPath, type KickHour } from "../lib/kicks";
+  import { busiest, HOUR_MS, kickBins, kickHours, partnerBars, pickSession, runs, smoothPath, wakeWindows, type KickHour } from "../lib/kicks";
   import type { KickChartStyle, Pregnancy, Settings } from "../lib/types";
 
   // Belly activity this VRChat session while you wear the avatar, else its
@@ -57,10 +57,13 @@
 
   // Drawing area, in pixels (the chart is as wide as the card).
   let width = $state(320);
-  const H = 104;
-  const BASE = H - 8;
-  const TOP = 24;
   const end = $derived(view.start + hours.length * view.binMs);
+  const awake = $derived(wakeWindows(p.wakes ?? [], view.start, Math.min(end, Math.max(view.to, app.now))));
+  // The top lane holds the wake-up marks, so they never cover the line or the count.
+  const LANE = $derived(awake.length ? 14 : 0);
+  const TOP = $derived(LANE + 24);
+  const H = $derived(104 + LANE);
+  const BASE = $derived(H - 8);
   const xAt = (ms: number) => ((ms - view.start) / (end - view.start)) * width;
   const bw = $derived(width / hours.length);
   const cx = (i: number) => bw * (i + 0.5);
@@ -92,6 +95,25 @@
   // Dots: each kick sits a little above or below the track, the same way every time.
   const R = { weak: 4, strong: 6, extreme: 8.5 } as const;
   const jitter = (t: number) => ((((t / 1000) * 2654435761) % 1000) / 1000 - 0.5) * 2;
+  // Soda-pop entrance: kicks from all over the row rise together in a few
+  // random waves, each a little ragged (picked from the kick's time, so the
+  // same every time).
+  const waves = $derived(Math.min(7, Math.max(3, Math.ceil(shown.length / 5))));
+  const fizz = (t: number) => {
+    const h = Math.imul(Math.floor(t / 1000) | 0, 2654435761) >>> 0;
+    return ((h >>> 16) % waves) * 150 + ((h >>> 4) % 90);
+  };
+
+  // The selection glides between stretches; it slides up when it appears and
+  // back down when it goes (staying where it was, so it doesn't drift).
+  let lastPick = $state(0);
+  let glide = $state(false);
+  const pickShown = $derived(picked !== null && !!hours[picked]);
+  function pick(i: number) {
+    glide = picked !== null;
+    picked = picked === i ? null : i;
+    if (picked !== null) lastPick = picked;
+  }
 
   const hourFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
   const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -103,10 +125,20 @@
   const barWord = $derived(view.binMs >= HOUR_MS ? (view.binMs === HOUR_MS ? "hour" : `${view.binMs / HOUR_MS} hours`) : `${view.binMs / 60_000} minutes`);
   const label = $derived(view.from ? (live ? "Current session" : "Last session") : view.endsNow ? "Last 24 hours" : "Last kicks");
 
-  function detail(h: KickHour): string {
-    if (!h.total) return `${span(h)}: no kicks`;
+  // What made the baby busier: your partner being there (if that's on), and
+  // being woken up by a WooHoo.
+  const together = $derived(
+    app.data?.settings.kicksWithPartner ? partnerBars(shown, view.start, view.binMs, hours.length) : hours.map(() => false),
+  );
+  const partnerRuns = $derived(runs(together));
+  const wokenIn = (h: KickHour) => awake.some((w) => w.fromMs < h.startMs + view.binMs && w.toMs > h.startMs);
+
+  function detail(i: number): string {
+    const h = hours[i];
+    const why = [together[i] && "partner here", wokenIn(h) && "woken by a WooHoo"].filter(Boolean).map((w) => ` · ${w}`).join("");
+    if (!h.total) return `${span(h)}: no kicks${why}`;
     const parts = [h.extreme && `${h.extreme} big`, h.strong && `${h.strong} strong`, h.weak && `${h.weak} little`].filter(Boolean);
-    return `${span(h)}: ${plural(h.total, "kick")} (${parts.join(", ")})`;
+    return `${span(h)}: ${plural(h.total, "kick")} (${parts.join(", ")})${why}`;
   }
   const marked = $derived(picked !== null && hours[picked] ? picked : peak ? hours.indexOf(peak) : -1);
 </script>
@@ -130,22 +162,42 @@
 
   <div class="plot" bind:clientWidth={width}>
     <svg {width} height={H} role="group" aria-label="Kicks per {barWord}, {label.toLowerCase()}">
+      <defs>
+        <!-- Soft glows: partner time rises from the floor, wake-ups fall from the top. -->
+        <linearGradient id="kc-partner-{p.id}" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" class="stop-partner" stop-opacity="0.32" />
+          <stop offset="0.75" class="stop-partner" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="kc-wake-{p.id}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="stop-wake" stop-opacity="0.2" />
+          <stop offset="0.55" class="stop-wake" stop-opacity="0" />
+        </linearGradient>
+      </defs>
       {#each [0.25, 0.5, 0.75] as g}<line class="grid" x1="0" x2={width} y1={BASE - g * (BASE - TOP)} y2={BASE - g * (BASE - TOP)} />{/each}
       <line class="base" x1="0" x2={width} y1={BASE} y2={BASE} />
-      {#if picked !== null && hours[picked]}<rect class="pick" x={picked * bw} y="0" width={bw} height={H} rx="8" />{/if}
+      <!-- Your partner was there: a soft glow and a ribbon under those stretches. -->
+      {#each partnerRuns as [a, b] (a)}
+        {@const x = a * bw + 2}
+        {@const wide = Math.max(3, (b - a + 1) * bw - 4)}
+        <rect class="together-glow" {x} y={LANE} width={wide} height={BASE - LANE} rx="8" fill="url(#kc-partner-{p.id})" />
+        <rect class="together" {x} y={BASE + 2.5} width={wide} height="4" rx="2" />
+      {/each}
+      <g class="pick-x" class:glide style="transform:translateX({Math.min(lastPick, hours.length - 1) * bw}px)">
+        <rect class="pick" class:on={pickShown} x="0" y="0" width={bw} height={H} rx="8" />
+      </g>
 
       {#key style}
         {#if style === "line"}
           {#each bands as b (b.k)}<path class="band {b.k} rise" d={b.d} />{/each}
           {#key hours.length}<path class="stroke draw" d={line} pathLength="1" />{/key}
-          {#if marked >= 0}<circle class="pt" cx={cx(marked)} cy={yOf(hours[marked].total)} r="4.5" />{/if}
+          {#if marked >= 0}<g class="follow" style="transform:translate({cx(marked)}px,{yOf(hours[marked].total)}px)"><circle class="pt" r="4.5" /></g>{/if}
           {#if live}<circle class="now" cx={width - 7} cy={points.at(-1)![1]} r="5" />{/if}
         {:else if style === "dots"}
           <line class="track" x1="0" x2={width} y1={(BASE + TOP) / 2} y2={(BASE + TOP) / 2} />
           {#each shown as k, i (k.timeMs)}
             <circle
               class="kick bubble-up {k.strength}"
-              style="animation-delay:{Math.min(i * 35, 900)}ms"
+              style="animation-delay:{fizz(k.timeMs)}ms"
               cx={xAt(k.timeMs)}
               cy={(BASE + TOP) / 2 + jitter(k.timeMs) * (k.strength === "weak" ? 26 : 18)}
               r={R[k.strength]}
@@ -171,16 +223,33 @@
         {/if}
       {/key}
 
+      <!-- Woken by a WooHoo: a warm glow falling over the busy 15 minutes, a gold cap in the top lane, a heart where it started. -->
+      {#each awake as w (w.atMs)}
+        {@const x = xAt(w.fromMs)}
+        {@const wide = Math.max(3, xAt(w.toMs) - x)}
+        <rect class="awake" {x} y={LANE} width={wide} height={BASE - LANE} rx="6" fill="url(#kc-wake-{p.id})" />
+        <rect class="awake-cap" {x} y={LANE - 5} width={wide} height="4" rx="2" />
+        {#if w.atMs >= view.start}
+          {@const hx = Math.min(width - 8, Math.max(8, xAt(w.atMs)))}
+          <g class="woke" style="transform:translate({hx}px,{LANE - 3}px)">
+            <circle r="7.5" class="woke-bg" />
+            <text y="3.5">💗</text>
+          </g>
+        {/if}
+      {/each}
+
       {#if marked >= 0 && style !== "dots"}
         {@const bx = Math.min(width - 12, Math.max(12, cx(marked)))}
         {@const by = yOf(hours[marked].total) - 15}
-        <rect class="bubble" x={bx - 11} y={by - 8} width="22" height="14" rx="7" />
-        <text class="bubble-text" x={bx} y={by + 2.5}>{hours[marked].total}</text>
+        <g class="follow" style="transform:translate({bx}px,{by}px)">
+          <rect class="bubble" x="-11" y="-8" width="22" height="14" rx="7" />
+          <text class="bubble-text" x="0" y="2.5">{hours[marked].total}</text>
+        </g>
       {/if}
 
       {#each hours as h, i (h.startMs)}
-        <rect class="hit" role="button" tabindex="-1" aria-label={detail(h)} x={i * bw} y="0" width={bw} height={H}
-          onclick={() => (picked = picked === i ? null : i)} onkeydown={() => {}}><title>{detail(h)}</title></rect>
+        <rect class="hit" role="button" tabindex="-1" aria-label={detail(i)} x={i * bw} y="0" width={bw} height={H}
+          onclick={() => pick(i)} onkeydown={() => {}}><title>{detail(i)}</title></rect>
       {/each}
     </svg>
     <div class="axis muted" aria-hidden="true">
@@ -191,7 +260,7 @@
 
   <p class="small summary">
     {#if picked !== null && hours[picked]}
-      {detail(hours[picked])}
+      {detail(picked)}
     {:else if peak}
       {plural(total, "kick")} {when} · busiest {span(peak)}
     {:else if live}
@@ -202,8 +271,14 @@
   </p>
   <div class="legend muted small" aria-hidden="true">
     <span class="key"><i class="weak"></i>little</span><span class="key"><i class="strong"></i>strong</span><span class="key"><i class="extreme"></i>big</span>
-    <span class="grow"></span><span>{view.from ? "Quiet stretches: baby was resting." : "Quiet hours: you weren't in VRChat, or baby was resting."}</span>
+    {#if partnerRuns.length || awake.length}
+      <span class="why">
+        {#if partnerRuns.length}<span class="key"><i class="bar together"></i>💞 partner here</span>{/if}
+        {#if awake.length}<span class="key"><i class="bar awake"></i>💗 woken by a WooHoo</span>{/if}
+      </span>
+    {/if}
   </div>
+  <p class="note muted small">{view.from ? "Quiet stretches: baby was resting." : "Quiet hours: you weren't in VRChat, or baby was resting."} Tap the chart to see why it was busy.</p>
 </div>
 
 <style>
@@ -272,8 +347,26 @@
   .base {
     stroke: color-mix(in srgb, var(--text) 14%, transparent);
   }
+  /* The selection: glides sideways between stretches, slides up to appear and down to go. */
+  .pick-x.glide {
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
   .pick {
     fill: color-mix(in srgb, var(--accent) 12%, transparent);
+    opacity: 0;
+    transform: translateY(100%);
+    transform-box: fill-box;
+    transition:
+      transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.25s ease;
+  }
+  .pick.on {
+    opacity: 1;
+    transform: none;
+  }
+  /* The count bubble and the line's dot follow the selection. */
+  .follow {
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .hit {
     fill: transparent;
@@ -341,19 +434,32 @@
     stroke-width: 2;
     stroke-linecap: round;
   }
-  /* Dots float up from below the track and settle, one after another. */
+  /* Dots fizz up from the floor in clusters (see `fizz`), wobbling a little, and settle. */
   .bubble-up {
     transform-box: fill-box;
     transform-origin: center;
-    animation: bubble-up 0.6s cubic-bezier(0.3, 1.5, 0.6, 1) both;
+    animation: bubble-up 0.6s both;
   }
+  /* Rise, pop a little past the spot, then a small bounce to settle. */
   @keyframes bubble-up {
-    from {
-      transform: translateY(36px) scale(0.3);
+    0% {
+      transform: translateY(50px) scale(0.4);
       opacity: 0;
+      animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
     }
-    60% {
+    30% {
       opacity: 1;
+    }
+    52% {
+      transform: translateY(-5px) scale(1.15);
+      animation-timing-function: ease-in-out;
+    }
+    76% {
+      transform: translateY(1.5px) scale(0.95);
+      animation-timing-function: ease-in-out;
+    }
+    100% {
+      transform: none;
     }
   }
   /* Bars spring up from the floor. */
@@ -398,6 +504,70 @@
   }
   .rest {
     fill: color-mix(in srgb, var(--text) 20%, transparent);
+  }
+  /* What made the baby busier: a warm glow while woken by a WooHoo, a ribbon while your partner was there. */
+  .stop-wake {
+    stop-color: #ffd27a;
+  }
+  .stop-partner {
+    stop-color: color-mix(in srgb, var(--accent) 50%, var(--accent-2));
+  }
+  .awake,
+  .together-glow {
+    pointer-events: none;
+    animation: fade-in 0.7s ease-out both;
+  }
+  .awake-cap,
+  .legend .awake {
+    fill: #ffd27a;
+    background: #ffd27a;
+  }
+  .awake-cap {
+    pointer-events: none;
+    transform-box: fill-box;
+    transform-origin: left;
+    animation: grow-right 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .woke {
+    font-size: 9px;
+    text-anchor: middle;
+    pointer-events: none;
+  }
+  .woke circle,
+  .woke text {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: heart-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 0.35s both;
+  }
+  .woke-bg {
+    fill: var(--bg);
+    stroke: #ffd27a;
+    stroke-width: 1.5;
+  }
+  @keyframes heart-pop {
+    from {
+      transform: scale(0);
+    }
+  }
+  .together,
+  .legend .together {
+    fill: color-mix(in srgb, var(--accent) 50%, var(--accent-2));
+    background: color-mix(in srgb, var(--accent) 50%, var(--accent-2));
+  }
+  .together {
+    transform-box: fill-box;
+    transform-origin: left;
+    animation: grow-right 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes grow-right {
+    from {
+      transform: scaleX(0);
+    }
   }
   .bubble {
     fill: var(--accent);
@@ -445,13 +615,40 @@
     margin-right: 4px;
     vertical-align: -1px;
   }
+  /* Partner and wake-up keys: a short ribbon, like on the chart, after a little gap. */
+  .why {
+    display: contents;
+  }
+  .why .key:first-child {
+    margin-left: 8px;
+  }
+  .legend i.bar {
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    vertical-align: 2px;
+  }
+  .note {
+    margin: 4px 0 0;
+  }
   @media (prefers-reduced-motion: reduce) {
     .live,
     .draw,
     .rise,
     .bubble-up,
-    .bounce {
+    .bounce,
+    .awake,
+    .awake-cap,
+    .woke circle,
+    .woke text,
+    .together-glow,
+    .together {
       animation: none;
+    }
+    .pick-x.glide,
+    .pick,
+    .follow {
+      transition: none;
     }
   }
 </style>

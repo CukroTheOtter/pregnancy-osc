@@ -269,6 +269,8 @@ export interface Pregnancy {
   genders: string[];
   /** partnerHere and world: for journal moments (pregsys-core/src/moments.rs). */
   kicks: { timeMs: number; strength: KickStrength; partnerHere?: boolean; world?: string | null; debug?: boolean }[];
+  /** When a WooHoo woke the baby up (busier for 15 minutes after; the Movement chart shows it). */
+  wakes?: { timeMs: number; debug?: boolean }[];
   /** The baby's personality, if picked by hand (null: from the ID, `kickMood()` in kickMood.ts). */
   kickMood?: KickMood | null;
   milestones: string[];

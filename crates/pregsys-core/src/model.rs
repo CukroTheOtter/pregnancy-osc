@@ -551,6 +551,8 @@ pub struct Pregnancy {
     pub genders: Vec<String>,
     /// Recent kicks (newest last, capped).
     pub kicks: Vec<KickEvent>,
+    /// When a WooHoo woke the baby up (newest last, capped at `WAKES_KEPT`).
+    pub wakes: Vec<WakeEvent>,
     /// The baby's personality, if picked by hand (None: from the ID, `kick_mood()`).
     pub kick_mood: Option<crate::movement::KickMood>,
     /// Milestone keys already announced.
@@ -588,6 +590,7 @@ impl Default for Pregnancy {
             conceived_ms: None,
             genders: Vec::new(),
             kicks: Vec::new(),
+            wakes: Vec::new(),
             kick_mood: None,
             milestones: Vec::new(),
             osc_hints: OscHints::default(),
@@ -769,6 +772,19 @@ pub struct KickEvent {
 
 /// Kicks kept per pregnancy (enough for "today" and "last kick").
 pub const KICKS_KEPT: usize = 300;
+
+/// A WooHoo (or giving) woke the baby up: busier for `movement::WAKE_MS`
+/// after (the Movement chart shows it).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WakeEvent {
+    pub time_ms: i64,
+    /// Debug: from a debug WooHoo or the debug give button.
+    pub debug: bool,
+}
+
+/// Wake-ups kept per pregnancy.
+pub const WAKES_KEPT: usize = 100;
 
 /// One "something happened" moment, kept for partner stats.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

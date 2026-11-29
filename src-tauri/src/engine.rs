@@ -987,6 +987,17 @@ impl Engine {
         if self.shared.data.lock().unwrap().settings.woohoo_wakes {
             self.trace.note("baby woke up", if debug { "debug WooHoo" } else { "WooHoo" });
             self.driver.wake_baby(now, debug);
+            // Kept on the pregnancy for the Movement chart's "woken up" glow.
+            let mut d = self.shared.data.lock().unwrap();
+            if let Some(id) = d.current_pregnancy_id(self.driver.avatar_id()) {
+                if let Some(p) = d.pregnancy_mut(&id) {
+                    p.wakes.push(pregsys_core::model::WakeEvent { time_ms: now, debug });
+                    let extra = p.wakes.len().saturating_sub(pregsys_core::model::WAKES_KEPT);
+                    p.wakes.drain(..extra);
+                }
+            }
+            drop(d);
+            self.shared.mark_dirty();
         }
     }
 

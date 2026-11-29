@@ -1,5 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { HOUR_MS, busiest, kickBins, kickHours, pickSession, smoothPath } from "./kicks";
+import { HOUR_MS, WAKE_MS, busiest, kickBins, kickHours, partnerBars, pickSession, runs, smoothPath, wakeWindows } from "./kicks";
+
+describe("what changed the kicks", () => {
+  it("marks the bars your partner was there for, and joins them up", () => {
+    const flags = partnerBars(
+      [
+        { timeMs: 5, partnerHere: true },
+        { timeMs: 15, partnerHere: true },
+        { timeMs: 25 },
+        { timeMs: 45, partnerHere: true },
+        { timeMs: 99, partnerHere: true }, // past the end
+      ],
+      0,
+      10,
+      5,
+    );
+    expect(flags).toEqual([true, true, false, false, true]);
+    expect(runs(flags)).toEqual([[0, 1], [4, 4]]);
+    expect(runs([false, false])).toEqual([]);
+  });
+
+  it("keeps wake-ups that overlap, cut to fit", () => {
+    const w = wakeWindows([{ timeMs: 0 }, { timeMs: 100 * WAKE_MS }], WAKE_MS / 2, 10 * WAKE_MS);
+    expect(w).toEqual([{ atMs: 0, fromMs: WAKE_MS / 2, toMs: WAKE_MS }]);
+  });
+});
 
 describe("smooth line", () => {
   it("curves through every point", () => {

@@ -932,7 +932,7 @@ export const mock = {
   /** engine.rs `gave`: giving while pregnant wakes the baby up. */
   async debug_give() {
     const p = pregnancyFor(data, data.currentAvatarId);
-    if (p && !p.labor && data.settings.woohooWakes) awakeUntil = Date.now() + 15 * 60_000;
+    if (p && !p.labor && data.settings.woohooWakes) wake(p, Date.now(), true);
   },
   async debug_reveal_now() {
     data.waiting.forEach((w) => (w.revealMs = Date.now()));
@@ -996,6 +996,13 @@ function scopeChanged(old: Settings["syncScope"], share: string | null) {
 let woohooNote: { text: string; at: number } | null = null;
 /** A WooHoo while pregnant woke the baby up (driver.rs `wake_baby`, 15 min). */
 let awakeUntil = 0;
+/** engine.rs `wake_baby`: busy for 15 minutes, and kept on the pregnancy for the chart. */
+function wake(p: Pregnancy, now: number, debug: boolean) {
+  awakeUntil = now + 15 * 60_000;
+  (p.wakes ??= []).push({ timeMs: now, debug });
+  p.wakes.splice(0, Math.max(0, p.wakes.length - 100));
+  changed();
+}
 
 async function woohoo(forced: boolean | null) {
   {
@@ -1013,7 +1020,8 @@ async function woohoo(forced: boolean | null) {
       const roll = forced === null ? Math.random() : forced ? 0 : 1;
       const partnerAway = !!s.labor.waitsForPartner && !!preg.partner.name && !data.instance.present.some((x) => x.name === preg.partner.name);
       woohooNote = null;
-      if (s.woohooWakes) awakeUntil = now + 15 * 60_000;
+      // Every preview WooHoo comes from the debug or preview tools.
+      if (s.woohooWakes) wake(preg, now, true);
       if (s.labor.woohooStarts && !preg.labor && !partnerAway && roll < chance) {
         preg.labor = newLabor(preg, now, "wooHoo");
         changed();

@@ -64,6 +64,38 @@ export function smoothPath(pts: [number, number][]): string {
   return d;
 }
 
+/** Woken by a WooHoo: busier for this long after (movement.rs `WAKE_MS`). */
+export const WAKE_MS = 15 * 60_000;
+
+/** For each bar: whether a kick in it said your partner was there. */
+export function partnerBars(kicks: { timeMs: number; partnerHere?: boolean }[], first: number, binMs: number, count: number): boolean[] {
+  const out = Array.from({ length: count }, () => false);
+  for (const k of kicks) {
+    const i = Math.floor((k.timeMs - first) / binMs);
+    if (k.partnerHere && i >= 0 && i < count) out[i] = true;
+  }
+  return out;
+}
+
+/** Stretches of `true` in a row, as [first, last] indexes. */
+export function runs(flags: boolean[]): [number, number][] {
+  const out: [number, number][] = [];
+  flags.forEach((on, i) => {
+    if (!on) return;
+    const last = out.at(-1);
+    if (last && last[1] === i - 1) last[1] = i;
+    else out.push([i, i]);
+  });
+  return out;
+}
+
+/** The wake-ups that overlap [fromMs, toMs], cut to fit (`atMs` is when the WooHoo was). */
+export function wakeWindows(wakes: { timeMs: number }[], fromMs: number, toMs: number): { atMs: number; fromMs: number; toMs: number }[] {
+  return wakes
+    .filter((w) => w.timeMs < toMs && w.timeMs + WAKE_MS > fromMs)
+    .map((w) => ({ atMs: w.timeMs, fromMs: Math.max(fromMs, w.timeMs), toMs: Math.min(toMs, w.timeMs + WAKE_MS) }));
+}
+
 /** The busiest bar (the latest one on a tie), or null with no kicks. */
 export function busiest(hours: KickHour[]): KickHour | null {
   let best: KickHour | null = null;
