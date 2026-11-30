@@ -15,6 +15,7 @@ A small, cute desktop app that runs your avatar's pregnancy from outside VRChat:
 7. **Partners.** WooHoos, pregnancies and kids with everyone you've been with, and who you're pregnant with right now. **💞 My partners** sit at the top: add them with ＋ Add partner, or 💞 Make partner on anyone listed. With **Only my partners** on (Settings > Detecting WooHoos), a WooHoo with anyone else stays in the history as "Not a partner" and starts nothing.
 8. **Avatars.** One pregnancy on every avatar, or one each. Put avatars in groups (shown like folders on a phone) to share a pregnancy.
 9. **Me.** Your stats, a calendar of everything that happened, and achievements, with a share card to show them off.
+10. **Feel it** (optional, off until you turn it on). Feel kicks, contractions, the water breaking and the birth: on your toys through [OscGoesBrrr](https://github.com/OscToys/OscGoesBrrr) (nothing to add to your avatar), as a buzz on your SteamVR controllers, or on a PiShock or OpenShock, with hard safety limits. **At your own risk:** read the [Feel it guide](docs/feel-it.md) first, with step-by-step OGB setup.
 
 That's it for now. More gets added step by step. Built but parked features (x-ray belly, species, Gene Lab, the old scans and journal pages) are in [later/](later/README.md).
 
@@ -43,6 +44,16 @@ The pregnancy is stored as a **start time**, never a current size, so it's right
     <td align="center"><b>Avatars</b></td>
     <td align="center"><b>Settings</b></td>
     <td align="center"><b>Privacy mode</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/feel-toys.png" alt="Feel it: toys through OGB, with the names to use in OGB" width="280"></td>
+    <td><img src="docs/screenshots/feel-shockers.png" alt="Feel it: two shockers, each set to what it feels" width="280"></td>
+    <td><img src="docs/screenshots/feel-shocks.png" alt="Feel it: shocks only for big moments, armed each run, with limits" width="280"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Feel it: toys</b></td>
+    <td align="center"><b>Feel it: shockers</b></td>
+    <td align="center"><b>Feel it: limits</b></td>
   </tr>
 </table>
 
@@ -110,7 +121,7 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 | Exactly one other person in the instance, nobody left for 10 min | Other parent shown as **Guessed**, with confirm or change. |
 | More people, or joins/leaves | Other parent **Unknown**, with a list of who was in that instance to pick from. |
 | Eggs on for an avatar (Avatars) | Labor skips the water breaking (`Pregnancy/Labor` never sends 2), the eggs are laid, then hatch after a while (Settings > Labor and birth, 3 days by default; Home has **Hatch now**). See [docs/eggs.md](docs/eggs.md). |
-| Feel it on (Settings) | Kicks, contractions, the water breaking and the birth buzz your SteamVR controllers, and/or go to OGB (OscGoesBrrr) for toys: in OGB, point a toy at `PregnancyOSC/All` (or `Kick`, `Contraction`, `Moment`) with an Avatar Parameter link. Nothing to add to the avatar. See [docs/osc-parameters.md](docs/osc-parameters.md#2e-sent-to-ogb-feel-it-not-to-vrchat). Shockers too (at your own risk): PiShock over the internet, a PiShock hub plugged in by USB (no internet), or OpenShock, as many as you like, each set to what it feels (kicks, contractions, big moments) and whether it may shock (off until allowed; the limits are shared by all). Kicks vibrate; shocks only for big moments you tick, armed each run, at most 50 intensity, 1 second, once a minute and 10 an hour. VRChat's Safe Mode stops it all (sends a stop over USB and OpenShock) and disarms shocks. |
+| Feel it on (Settings) | Kicks, contractions, the water breaking and the birth buzz your SteamVR controllers, and/or go to OGB (OscGoesBrrr) for toys: in OGB, on a toy, **Link To... > VRC Avatar Parameter** with `PregnancyOSC/All` (or `Kick`, `Contraction`, `Moment`). See the [Feel it guide](docs/feel-it.md). Nothing to add to the avatar. See [docs/osc-parameters.md](docs/osc-parameters.md#2e-sent-to-ogb-feel-it-not-to-vrchat). Shockers too (at your own risk): PiShock over the internet, a PiShock hub plugged in by USB (no internet), or OpenShock, as many as you like, each set to what it feels (kicks, contractions, big moments) and whether it may shock (off until allowed; the limits are shared by all). Kicks vibrate; shocks only for big moments you tick, armed each run, at most 50 intensity, 1 second, once a minute and 10 an hour. VRChat's Safe Mode stops it all (sends a stop over USB and OpenShock) and disarms shocks. |
 | Belly hidden (Hide Belly, Settings > Safety, or loading) | No kicks or contractions until it shows again (a paused pregnancy still kicks). |
 | App closes | Sends the final belly value and releases the app-active flag. |
 
@@ -134,6 +145,7 @@ app/
   config/osc-parameters.json   default parameter names (copied to your settings folder on first run)
   docs/osc-parameters.md       avatar-side parameter list and budget
   docs/eggs.md                 laying eggs and hatching (the avatar's Eggs switch)
+  docs/feel-it.md              Feel it: toys (OGB), controllers and shockers, with the safety disclaimer
   crates/pregsys-core/         pure logic + tests: timeline, mapping, stage, driver, storage, log parser
   crates/pregsys-osc/          OSC send/receive, OSCQuery advertise + discovery
   crates/belly-cli/            command-line tool to test OSC by hand
@@ -207,6 +219,6 @@ cargo run -p belly-cli -- --listen 10               # print what VRChat sends
 These couldn't be checked without real hardware or software:
 - **In VRChat:** OSCQuery discovery, parameter writes, `/avatar/change`, and in-game conception.
 - **Real VRChat logs:** the parser is built from known log lines plus made-up samples. Please send a few real lines (joins, leaves, avatar switches) from Windows and Proton so the fixtures can match reality.
-- **Feel it:** controller buzzing (SteamVR Input, an action manifest written to the temp folder) and OGB picking up `PregnancyOSC/*` were built from the OpenVR headers and OGB's source, not tried on real hardware yet. The shocker links (PiShock's HTTP `apioperate` and Serial API, OpenShock's `POST /2/shockers/control`) are built from their docs and OpenShock's OpenAPI spec, not tried on real hardware yet.
+- **Feel it:** tried on the author's own setup, but not on every controller, toy and shocker. Controller buzzing uses SteamVR Input (an action manifest written to the temp folder); toys go through OGB's own `PregnancyOSC/*` links; shockers use PiShock's HTTP `apioperate` and Serial API and OpenShock's `POST /2/shockers/control`. If yours doesn't work, please open an issue with which device and connection.
 - **SteamVR autostart:** the manifest registration is standard, but where SteamVR stores the "autolaunch" setting isn't documented. There's a manual fallback (see the checklist).
 - **Linux and Flatpak:** not built or run yet. The tray needs libayatana-appindicator, which the Flatpak runtime may not include; without it the app still works (closing the window quits).

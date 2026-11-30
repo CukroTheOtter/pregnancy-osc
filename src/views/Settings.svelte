@@ -96,10 +96,10 @@
   /** The app never shocks harder than this (SHOCK_HARD_MAX in haptics.rs). */
   const SHOCK_HARD_MAX = 50;
   const PI_WARNING =
-    "You use PiShock at your own risk. Staying safe is up to you.\n\n" +
+    "You use a shocker at your own risk. Staying safe is up to you.\n\n" +
     "Pregnancy OSC is a fun app, not a safety device. It can send late, at the wrong time, or not at all, and it can break.\n\n" +
-    "Follow PiShock's own safety guide. Don't use it if you have a heart condition or a pacemaker, never on your chest, neck or head, and stop if anything hurts.\n\n" +
-    "Set limits on your share code at pishock.com too: they hold whatever the app sends.";
+    "Follow your shocker's own safety guide (PiShock's or OpenShock's). Don't use one if you have a heart condition or a pacemaker, never on your chest, neck or head, and stop if anything hurts.\n\n" +
+    "Set limits on the shocker's side too (a PiShock share code's limits, an OpenShock API token's limits): they hold whatever the app sends.";
   let pi = $state<ShockerAccount & { apikey: string; token: string }>({ username: "", apikey: "", hasKey: false, token: "", hasToken: false, openshockServer: "", shockers: [] });
   let found = $state<FoundShocker[] | null>(null);
   let newCode = $state("");
@@ -1044,7 +1044,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
 
   <Section id="feel" title="📳 Feel it">
     {#snippet extra()}<span class="pill" class:ok={feelOn} class:off={!feelOn}>{feelOn ? "on" : "off"}</span>{/snippet}
-    <span class="muted small">Feel kicks and labor: on toys through OGB (OscGoesBrrr), and as a buzz on your SteamVR controllers.</span>
+    <span class="muted small">Feel kicks and labor: on toys through OGB (OscGoesBrrr), as a buzz on your SteamVR controllers, or on a PiShock or OpenShock. Everything starts off.</span>
     <Toggle bind:checked={h.ogb} label="Toys (OGB)" hint="Sends to OscGoesBrrr, which drives your toys. Nothing to add to your avatar." onchange={(on) => toggleOgb(on)} />
     {#if h.ogb}
       <span class="small" class:muted={!!status?.ogbPort}>{status?.ogbPort ? `✅ OGB found (port ${status.ogbPort})` : "⏳ OGB isn't running (or isn't using OSCQuery)"}</span>
@@ -1053,7 +1053,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
       </label>
       <div class="field">
         <strong>Set up in OGB</strong>
-        <span class="hint">On a toy, add an <strong>Avatar Parameter</strong> link and type one of these:</span>
+        <span class="hint">In OGB, on a toy, click <strong>Link To...</strong> → <strong>VRC Avatar Parameter</strong> and type one of these:</span>
         <span class="hint"><code>PregnancyOSC/All</code> everything · <code>PregnancyOSC/Kick</code> · <code>PregnancyOSC/Contraction</code> · <code>PregnancyOSC/Moment</code> (water breaking, birth)</span>
         <span class="hint">Works while you're in VRChat (OGB only listens then).</span>
       </div>

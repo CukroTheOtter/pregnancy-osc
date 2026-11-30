@@ -161,7 +161,7 @@ These are local parameters on the avatar, so they cost no synced bits.
 
 ### 2e. Sent to OGB (Feel it), not to VRChat
 
-With **Settings > Feel it > Toys (OGB)** on, the app sends these straight to OscGoesBrrr's OSC port (found over OSCQuery: OGB advertises itself as `OGB`, and its `?HOST_INFO` has the port). They are **not** avatar parameters: nothing goes on the avatar, nothing is synced, and VRChat never sees them. In OGB, add an **Avatar Parameter** link to a toy and type the name.
+With **Settings > Feel it > Toys (OGB)** on, the app sends these straight to OscGoesBrrr's OSC port (found over OSCQuery: OGB advertises itself as `OGB`, and its `?HOST_INFO` has the port). They are **not** avatar parameters: nothing goes on the avatar, nothing is synced, and VRChat never sees them. In OGB, on a toy, click **Link To... > VRC Avatar Parameter** and type the name. Step by step: [feel-it.md](feel-it.md#toys-ogb).
 
 | Name | Range | What it is |
 |---|---|---|
