@@ -2,11 +2,15 @@
   import Modal from "./Modal.svelte";
   import { app, errorToast } from "../lib/app.svelte";
   import { api } from "../lib/api";
-  import { noteBlocks } from "../lib/notes";
+  import { noteBlocks, noteParts } from "../lib/notes";
 
   const close = () => (app.whatsNew = null);
   const open = (version: string | null) => api.openReleasePage(version).catch(errorToast);
 </script>
+
+{#snippet line(text: string)}
+  {#each noteParts(text) as part, k (k)}{#if part.url}<button class="link" title={part.url} onclick={() => api.openNoteLink(part.url!).catch(errorToast)}>🔗 {part.text}</button>{:else}{part.text}{/if}{/each}
+{/snippet}
 
 {#if app.whatsNew}
   {@const w = app.whatsNew}
@@ -17,11 +21,11 @@
       <div class="notes">
         {#each noteBlocks(w.notes) as b, i (i)}
           {#if b.kind === "list"}
-            <ul>{#each b.items as item, j (j)}<li>{item}</li>{/each}</ul>
+            <ul>{#each b.items as item, j (j)}<li>{@render line(item)}</li>{/each}</ul>
           {:else if b.kind === "title"}
-            <p><strong>{b.text}</strong></p>
+            <p><strong>{@render line(b.text)}</strong></p>
           {:else}
-            <p>{b.text}</p>
+            <p>{@render line(b.text)}</p>
           {/if}
         {/each}
       </div>

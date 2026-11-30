@@ -306,6 +306,7 @@ pub fn run() {
             updates::release_notes,
             updates::open_release_page,
             updates::open_repo_page,
+            updates::open_note_link,
             updates::open_vote_page,
         ])
         .build(tauri::generate_context!())

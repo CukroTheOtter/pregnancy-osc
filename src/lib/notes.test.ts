@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { noteBlocks, whatsNewDue } from "./notes";
+import { noteBlocks, noteParts, whatsNewDue } from "./notes";
+
+describe("links in the notes", () => {
+  it("turns the project's links into links, named by their last part", () => {
+    expect(noteParts("Added Feel it. Setup: https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/feel-it.md.")).toEqual([
+      { text: "Added Feel it. Setup: " },
+      { text: "feel-it.md", url: "https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/feel-it.md" },
+      { text: "." },
+    ]);
+  });
+
+  it("leaves other sites and plain text alone", () => {
+    expect(noteParts("See https://example.com/x for more")).toEqual([{ text: "See https://example.com/x for more" }]);
+    expect(noteParts("No links here")).toEqual([{ text: "No links here" }]);
+  });
+});
 
 describe("what's new after a start", () => {
   it("shows after an update, once", () => {

@@ -28,3 +28,30 @@ export function noteBlocks(notes: string): NoteBlock[] {
   if (first?.kind === "text" && second?.kind === "list") out[0] = { kind: "title", text: first.text };
   return out;
 }
+
+/** Only links into this project's GitHub open from the notes (the rest stay text). */
+export const LINK_HOME = "https://github.com/CukroTheOtter/pregnancy-osc/";
+
+export type NotePart = { text: string; url?: string };
+
+/**
+ * A line as text and links: a full URL into this project's GitHub becomes a
+ * link, labelled with its last part (e.g. feel-it.md). Trailing punctuation
+ * stays text.
+ */
+export function noteParts(line: string): NotePart[] {
+  const out: NotePart[] = [];
+  let at = 0;
+  for (const m of line.matchAll(/https?:\/\/[^\s<>"]+/g)) {
+    let url = m[0];
+    while (/[.,;:!?)\]]$/.test(url)) url = url.slice(0, -1);
+    if (!url.startsWith(LINK_HOME)) continue;
+    const start = m.index ?? 0;
+    if (start > at) out.push({ text: line.slice(at, start) });
+    const label = url.replace(/[#?].*$/, "").split("/").filter(Boolean).at(-1) ?? url;
+    out.push({ text: label, url });
+    at = start + url.length;
+  }
+  if (at < line.length) out.push({ text: line.slice(at) });
+  return out;
+}

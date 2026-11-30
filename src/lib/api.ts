@@ -106,6 +106,8 @@ export const api = {
   /** A version's release notes from GitHub (null: no release for it). */
   releaseNotes: (version: string) => call<string | null>("release_notes", { version }),
   /** A version's release page on GitHub, or all of them. */
+  /** A link from the What's new notes (only into the app's own GitHub). */
+  openNoteLink: (url: string) => call<void>("open_note_link", { url }),
   /** The app's GitHub page (to star it). */
   openRepoPage: () => call<void>("open_repo_page"),
   /** A VRChat feature request that would help the app (Settings > Help the app). */

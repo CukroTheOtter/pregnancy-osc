@@ -96,6 +96,21 @@ pub async fn release_notes(version: String) -> Result<Option<String>, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// A link from the release notes may open only if it's into this project's GitHub.
+fn project_link(url: &str) -> bool {
+    url.starts_with(&format!("{REPO}/")) && !url.contains(char::is_whitespace)
+}
+
+/// Opens a link from the What's new notes (only into this project's GitHub).
+#[tauri::command]
+pub fn open_note_link(app: AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if !project_link(&url) {
+        return Err("Only links to the app's own GitHub page open from here.".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Opens the app's GitHub page (the What's new pop-up's "Star it" link).
 #[tauri::command]
 pub fn open_repo_page(app: AppHandle) -> Result<(), String> {
@@ -124,4 +139,17 @@ pub fn open_release_page(app: AppHandle, version: Option<String>) -> Result<(), 
         None => RELEASES.to_string(),
     };
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_links_only_open_into_the_project() {
+        assert!(project_link("https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/feel-it.md"));
+        assert!(!project_link("https://github.com/CukroTheOtter/pregnancy-osc-evil/x"));
+        assert!(!project_link("https://example.com/"));
+        assert!(!project_link("https://github.com/CukroTheOtter/pregnancy-osc/x y"));
+    }
 }

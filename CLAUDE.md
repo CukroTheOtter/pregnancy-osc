@@ -12,13 +12,38 @@ Desktop app that drives the avatar's pregnancy over OSC. Tauri 2 + Rust + Svelte
   - `SECURITY.md` for anything new the app talks to or keeps secret.
   - A feature that needs setup or carries risk gets its own doc page: step by step, plus a disclaimer where it's needed.
   - Screenshots come from the browser preview with demo data only (never the user's real app), saved in `docs/screenshots/`.
-- Release notes (`-Notes`) link the docs for anything that has them, as a full URL, e.g. `- Added Feel it. Setup: https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/feel-it.md`. Plain URLs: the in-app What's new pop-up shows the notes as text.
+- Release notes (`-Notes`) link the docs for anything that has them, as a full URL, e.g. `- Added Feel it. Setup: https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/feel-it.md`. The What's new pop-up turns URLs into this repo into 🔗 links (labelled by their last part); other URLs stay text.
+- Release notes are the tag's message, and the What's new pop-up shows them. Format: a title line, a blank line, then `- ` bullets in plain words for players. If a release's pop-up didn't show, the next release repeats its notes.
 - Parameters all use the `Pregnancy/` prefix (mapping in `config/osc-parameters.json`, versioned + upgraded in `mapping.rs`). App parameters vs the Sync list; app parameters can't be synced.
 - Every Rust command has a twin in `src/lib/mock.ts` (browser preview). Change both.
 - Wording: short and plain; "WooHoo" for in-game fun; in-app dialogs (`confirmAsk`), never `confirm()`.
 - UI: tabs Home / Me (stats, calendar (`components/Calendar.svelte`, reads saved data only) + achievements) / Partners / Avatars / Settings. Settings cards use `components/Section.svelte` (collapsible). Achievements: logic in `pregsys-core/src/achievements.rs`, display list, rarity (1 Common to 5 Legendary, by hand) and locked hints for surprises in `src/lib/achievements.ts` (keep ids/titles in step).
 - Privacy mode (Settings > Look; a 🙈 Private pill in the header only while on, `settings.privacyMode`, or on by itself while a streaming/recording app runs: `autoPrivacy.svelte.ts`, never saved, list in `system.rs`; check it with `isPrivate`, never the setting; people get made-up "Sleepy Otter" names): show people's names through `shownName` / `myShownName` (`hidesMe` for anything about you: "Still show me" keeps it) (`src/lib/privacy.ts`), never raw; `PersonPic` blurs pictures. Anything saved or shared (polaroids, scans, share card) leaves names and faces out entirely.
 - Eggs (`docs/eggs.md`, keep it in step): the avatar's Eggs switch is `BodyKind::Egg` (`kind`), copied onto each pregnancy (`Pregnancy::eggs`). Kicks only if the avatar has `fetalMovement` (as for any avatar; Home hides the Movement card without it), no genders until hatched, only `EGG_SCANS` rare scans. Labor skips the water (`EGG_SPLIT`, `Labor::eggs`, never `Labor` = 2); laying is a birth everywhere (stats, achievements), then `hatch_ms` / `hatched_ms` (`actions::take_hatched`, `labor.hatch_hours`). Wording through `isEggs` / `kidWord` / `birthTitle` (`src/lib/fertility.ts`).
+- Feel it (Settings > Feel it, `docs/feel-it.md`): kicks, contractions, the water breaking and the birth as feel. Outputs:
+  - Toys through OGB: `PregnancyOSC/Kick|Contraction|Moment|All`, sent straight to OGB, not avatar parameters.
+  - SteamVR controllers: a buzz.
+  - Shockers.
+
+  Everything is off by default; toys and the shocker each show a warning the first time (`ogbWarned`, `pishock.warned`). Where it lives:
+  - `pregsys-core/src/haptics.rs`: patterns, OGB's `Player`, the shocker rules, `PiCmd`, `PiLimiter`.
+  - `engine.rs`: `feel` / `feel_on` / `tick_feel`.
+  - `steamvr.rs`: the buzz, via SteamVR Input as an overlay app, with an action manifest in temp.
+  - `src-tauri/src/pishock.rs`: shocker links and the account.
+- Shockers: three links (`ShockerLink`): PiShock web, PiShock USB (Serial API) and OpenShock (a custom server is allowed). A list of shockers per link, each with a `ShockerRole`: on, kicks, contractions, moments, `shocks`.
+  - **Safety rules, never weaken them:**
+    - Shocks never over `SHOCK_HARD_MAX` (50), always 1 s.
+    - At most one a minute and 10 an hour, counted across all shockers by one shared `PiLimiter` (in `Shared`, also used by Test shock).
+    - Nothing more often than every 3 s.
+    - Kicks never shock.
+    - Shocks need arming every run (never saved), and only go to shockers with ⚡ May shock (off for new ones, behind a confirm).
+    - VRChat's Safe Mode stops everything, disarms, and sends a stop over USB and OpenShock.
+    - Late commands are dropped and never retried.
+    - Test shock goes through all of the above and is refused (not softened) past the limits.
+  - Keys, tokens and share codes live in `shocker.dat`, DPAPI-encrypted. They're never in the save, backups, Copy details or the trace. The UI never gets a key back (only "saved", and the last 3 characters of share codes).
+- What's new: shows once per version (`seenVersion`, `whatsNewDue` in `src/lib/notes.ts`). A new install is one with nothing used yet (no WooHoos, pregnancies or avatars). `settings.onboarded` is never set, so don't rely on it. Notes come from GitHub (`updates.rs` `release_notes`); note links open only into this repo (`open_note_link`).
+- Settings > Help the app: Star, suggestion, and VRChat feedback votes. `VOTES` is listed in both `Settings.svelte` and `updates.rs`, keep them in step.
+- A hidden belly (Hide Belly, Settings > Safety, or loading) means no kicks or contractions, not even the debug kick (`Driver::belly_hidden`). A paused pregnancy still kicks.
 - Debug mode: tap the title 5 times. While it's on, `src-tauri/src/trace.rs` writes `<data folder>/debug/state.json` (engine and driver state, every second) and `trace.jsonl` (what came in, what went out, why). New engine decisions get a `trace.note`. Debug mode on by itself never touches achievements: what the debug tools make gets a `debug` mark (WooHoos, waits, pregnancies, kicks; `debug_people`, `debug_cycle_until`), and an unlock you'd only have with it is a 🛠 test (`achievements::real`). A new debug tool that fakes data must mark it.
 
 ## VRChat facts learned the hard way
@@ -39,11 +64,21 @@ Desktop app that drives the avatar's pregnancy over OSC. Tauri 2 + Rust + Svelte
 - After uploading an avatar update, VRChat can keep reporting the OLD parameter list (its OSC config is stale). Fix: reset the avatar's OSC config in VRChat (Action Menu > Options > OSC > Reset Config), then switch avatars.
 - SPS parameters aren't a public API (VRCFury's author won't support them). OGB's source is the spec: when VRCFury changes SPS, diff OGB's release and port its maths and tests into `pregsys-core/src/sps.rs` (one reader per format, never drop an old one). Bump `KNOWN_VERSION` there and `KNOWN_SPS_VERSION` in `src/lib/sps.ts` together; avatars with a higher `OGB/Version/<n>` (or `VFH/Version/<n>`, its old name) get a "newer SPS" warning, and so do avatars with unknown `OGB/<type>/` parameters and no readable sockets (the version name itself can change). A new format's type goes in `KNOWN_OGB` in both files.
 - Safe Mode (the panic button, `/input/PanicButton` over OSC too) logs `[SettingsManager] Safety level set to: PanicMode`; turning it off logs `Safety level set to: <level>` (e.g. `Custom`). The settings dump at start-up has `    Safety level: Custom` (its `OSC enabled: False` there is wrong). Settings > Safety hides the belly while it's on (`InstanceTracker::safe_mode`), and its start saves Hide Belly on (`Engine::keep_belly_hidden`), so it stays hidden after.
+- OGB (OscGoesBrrr; its source is the spec):
+  - It takes any `/avatar/parameters/<name>` from this PC on its own OSCQuery port (33776, or the next free one). It advertises itself on mDNS as `OGB`, and its `?HOST_INFO` has no NAME.
+  - It only uses values while VRChat is sending (stale after 15 s), and forgets them all on an avatar change, so `tick_feel` re-sends each second while a value is on and holds each buzz at least 400 ms.
+  - With "Use OSCQuery" off in OGB, it listens on 9001 and the app can't find it.
+  - Users link a toy with **Link To... > VRC Avatar Parameter**.
+  - An early build's Test toys didn't fire while OGB itself was fine. If it comes back, debug it with debug mode's trace.
+- PiShock and OpenShock (from their docs):
+  - PiShock web is the legacy `POST do.pishock.com/api/apioperate/`: whole seconds, no stop.
+  - PiShock USB is JSON lines at 115200 baud (`operate`, `info` → `TERMINALINFO:`, `end` = stop). The hub sends no acks. The port is kept open, because opening it can reset some hubs.
+  - OpenShock's spec is `https://api.openshock.app/openapi.json`. Control with `POST /2/shockers/control` (`Shock|Vibrate|Sound|Stop`, 300–65535 ms); list with `GET /1/shockers/own` and `/1/shockers/shared`. Send only the `Open-Shock-Token` header.
 - "Belly not changing" is often Hide Belly on, or Settings > Safety hiding it in a public instance (Home shows a 🙈 note with Show / Show here). `belly-cli --query` shows live values.
 
 ## Commands (bash needs `~/.cargo/bin` and `/c/Program Files/nodejs` on PATH)
 - `cargo test --workspace` · `npm test` · `npx svelte-check --tsconfig ./tsconfig.json`
-- Release: `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version X.Y.Z -Notes "..."` (bumps, tests, commit, pushes an annotated tag; `.github/workflows/release.yml` builds, signs and publishes with the repo secrets). Run it with `run_in_terminal`: only the user's real shell has `gh`/git signed in to the repo's account (the Bash/PowerShell tools can't push). Never handle the signing key or its password. Never name the user's other accounts in the repo. Updater: `src-tauri/src/updates.rs`, Settings > Updates.
+- Release: `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version X.Y.Z -Notes "..."` (bumps, tests, commit, pushes an annotated tag; `.github/workflows/release.yml` builds, signs and publishes with the repo secrets). Run it with `run_in_terminal`: only the user's real shell has `gh`/git signed in to the repo's account (the Bash/PowerShell tools can't push). `run_in_terminal` takes one plain line (no variables or newlines). So write the notes to a scratch file, plus a small wrapper `.ps1` outside the repo that reads it and calls `release.ps1`, then run the wrapper. Pushing docs-only changes: `git push origin main` the same way. Release or push only when the user says so. Never handle the signing key or its password. Never name the user's other accounts in the repo. Updater: `src-tauri/src/updates.rs`, Settings > Updates.
 - `npx tauri build --config src-tauri/tauri.local.json` (local build, no update signing) → `target/release/bundle/nsis/Pregnancy OSC_*_x64-setup.exe` (rebuild after changes; the user reinstalls)
 - Preview: `preview_start` with "app-preview" (root `.claude/launch.json`). Clear `pregsys-mock-data` / `pregsys-open-sections` / `pregsys-calendar-hidden` from localStorage and stop it afterwards.
 - `target/debug/belly-cli.exe --query` (add `--no-oscquery` for fixed ports) reads the worn avatar; `--listen 10` prints what VRChat sends. Both read-only.

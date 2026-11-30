@@ -888,9 +888,14 @@ export const mock = {
   async release_notes({ version }: { version: string }) {
     return `Version ${version}: browser preview
 
+- Feel it: toys, controllers and shockers. Setup: https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/feel-it.md
 - Movement: pick Line, Dots or Bars on the kick chart.
 - Switching avatars: no more belly flash.
 - Home: a Quit app button at the bottom.`;
+  },
+  async open_note_link({ url }: { url: string }) {
+    if (!url.startsWith("https://github.com/CukroTheOtter/pregnancy-osc/")) throw "Only links to the app's own GitHub page open from here.";
+    window.open(url, "_blank");
   },
   async open_repo_page() {
     window.open("https://github.com/CukroTheOtter/pregnancy-osc", "_blank");
