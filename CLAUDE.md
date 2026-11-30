@@ -5,7 +5,14 @@ Desktop app that drives the avatar's pregnancy over OSC. Tauri 2 + Rust + Svelte
 - Work inside `app/`; edit the SDK package only when the user asks (see the root `CLAUDE.md`).
 - Keep it simple and cute. Build what the user asks for; propose (don't build) extras.
 - Layout: `crates/pregsys-core` (pure logic + tests), `crates/pregsys-osc` (OSC, OSCQuery, bridge), `crates/belly-cli`, `src-tauri` (engine, commands), `src` (UI), `later/` (parked).
-- Docs: `README.md`, `docs/osc-parameters.md` (source of truth for parameters), `docs/plan.md`, `docs/troubleshooting.md` (short version in `components/TroubleshootCard.svelte`, keep them in step).
+- Docs: `README.md`, `docs/osc-parameters.md` (source of truth for parameters), `docs/plan.md`, `docs/troubleshooting.md` (short version in `components/TroubleshootCard.svelte`, keep them in step), `docs/feel-it.md` (toys, controllers, shockers: disclaimer and setup), `SECURITY.md`.
+- Keep the GitHub page up to date. With each user-facing change, update the docs it touches in the same commit:
+  - The README's feature list and "How it behaves" table.
+  - The matching `docs/*.md`.
+  - `SECURITY.md` for anything new the app talks to or keeps secret.
+  - A feature that needs setup or carries risk gets its own doc page: step by step, plus a disclaimer where it's needed.
+  - Screenshots come from the browser preview with demo data only (never the user's real app), saved in `docs/screenshots/`.
+- Release notes (`-Notes`) link the docs for anything that has them, as a full URL, e.g. `- Added Feel it. Setup: https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/feel-it.md`. Plain URLs: the in-app What's new pop-up shows the notes as text.
 - Parameters all use the `Pregnancy/` prefix (mapping in `config/osc-parameters.json`, versioned + upgraded in `mapping.rs`). App parameters vs the Sync list; app parameters can't be synced.
 - Every Rust command has a twin in `src/lib/mock.ts` (browser preview). Change both.
 - Wording: short and plain; "WooHoo" for in-game fun; in-app dialogs (`confirmAsk`), never `confirm()`.
