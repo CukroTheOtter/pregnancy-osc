@@ -137,3 +137,27 @@ export function pickSession(
   }
   return null;
 }
+
+/** Gaps shorter than this aren't shown (a quick avatar reload). */
+export const OFF_MIN_MS = 2 * 60_000;
+
+/**
+ * The stretches of [fromMs, toMs] you weren't wearing the pregnancy (its
+ * avatar or one in its group, with VRChat linked). Only from when wearing was
+ * first noted: older pregnancies have none, so nothing is greyed out.
+ * `wornNow`: you wear it right now, so the last stretch runs to `toMs`.
+ */
+export function offStretches(worn: { fromMs: number; toMs: number }[], fromMs: number, toMs: number, wornNow: boolean): { fromMs: number; toMs: number }[] {
+  if (!worn.length) return [];
+  const spans = worn.map((w, i) => (wornNow && i === worn.length - 1 ? { ...w, toMs: Math.max(w.toMs, toMs) } : w));
+  const out: { fromMs: number; toMs: number }[] = [];
+  let at = Math.max(fromMs, spans[0].fromMs);
+  for (const w of spans) {
+    if (w.toMs <= at) continue;
+    if (w.fromMs >= toMs) break;
+    if (w.fromMs - at >= OFF_MIN_MS) out.push({ fromMs: at, toMs: w.fromMs });
+    at = Math.max(at, w.toMs);
+  }
+  if (toMs - at >= OFF_MIN_MS) out.push({ fromMs: at, toMs });
+  return out;
+}

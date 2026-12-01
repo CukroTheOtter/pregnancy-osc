@@ -106,6 +106,10 @@ export interface HapticSettings {
   ogbWarned?: boolean;
   /** 0 to 1. */
   ogbStrength: number;
+  /** Toys: each buzz lasts this much longer (ms, 0 to 3000). */
+  ogbHoldMs: number;
+  /** Toys: the held part eases off. */
+  ogbFade: boolean;
   controllers: boolean;
   /** 0 to 1. */
   controllerStrength: number;
@@ -359,6 +363,8 @@ export interface Pregnancy {
   kicks: { timeMs: number; strength: KickStrength; partnerHere?: boolean; world?: string | null; debug?: boolean }[];
   /** When a WooHoo woke the baby up (busier for 15 minutes after; the Movement chart shows it). */
   wakes?: { timeMs: number; debug?: boolean }[];
+  /** When you wore it (its avatar or one in its group), oldest first. */
+  worn?: { fromMs: number; toMs: number }[];
   /** The baby's personality, if picked by hand (null: from the ID, `kickMood()` in kickMood.ts). */
   kickMood?: KickMood | null;
   milestones: string[];

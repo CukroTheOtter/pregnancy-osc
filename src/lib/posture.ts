@@ -1,5 +1,5 @@
 // Notes about how "Resting holds off labor" can tell you're resting (see
-// pregsys-core/src/posture.rs and steamvr.rs).
+// pregsys-core/src/posture.rs and steamvr/posture.rs).
 
 import type { Status } from "./types";
 import { app, errorToast, toast } from "./app.svelte";

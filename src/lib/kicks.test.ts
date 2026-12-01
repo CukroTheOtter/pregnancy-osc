@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOUR_MS, WAKE_MS, busiest, kickBins, kickHours, partnerBars, pickSession, runs, smoothPath, wakeWindows } from "./kicks";
+import { HOUR_MS, OFF_MIN_MS, WAKE_MS, busiest, offStretches, kickBins, kickHours, partnerBars, pickSession, runs, smoothPath, wakeWindows } from "./kicks";
 
 describe("what changed the kicks", () => {
   it("marks the bars your partner was there for, and joins them up", () => {
@@ -124,5 +124,27 @@ describe("which session the chart shows", () => {
   it("is none with no kicks in any session", () => {
     expect(pickSession([k(5 * H)], runs, current, true, false, 21 * H)).toBeNull();
     expect(pickSession([], [], null, false, true, 21 * H)).toBeNull();
+  });
+});
+
+describe("not worn stretches", () => {
+  const M = 60_000;
+  it("shows nothing for pregnancies with no wear kept", () => {
+    expect(offStretches([], 0, 100 * M, false)).toEqual([]);
+  });
+  it("finds the gaps, only from when wearing was first noted", () => {
+    const worn = [
+      { fromMs: 10 * M, toMs: 20 * M },
+      { fromMs: 21 * M, toMs: 30 * M }, // a quick reload: not shown
+      { fromMs: 50 * M, toMs: 60 * M },
+    ];
+    expect(offStretches(worn, 0, 90 * M, false)).toEqual([
+      { fromMs: 30 * M, toMs: 50 * M },
+      { fromMs: 60 * M, toMs: 90 * M },
+    ]);
+  });
+  it("runs the last stretch to now while you wear it", () => {
+    expect(offStretches([{ fromMs: 0, toMs: 40 * M }], 0, 60 * M, true)).toEqual([]);
+    expect(offStretches([{ fromMs: 0, toMs: 60 * M - OFF_MIN_MS + 1 }], 0, 60 * M, false)).toEqual([]);
   });
 });

@@ -35,12 +35,12 @@ The app asks you to read a warning the first time you turn on toys or a shocker:
 
 | Event | Toys (OGB) | Controllers | Shocker |
 |---|---|---|---|
-| A kick | A short buzz, stronger for stronger kicks (a double for big ones) | Same | A short vibration (1 s on PiShock's web API) |
-| A contraction | A 30-second wave, up and down | Same | A 2 s vibration, or a shock if you allow it |
-| The water breaking | Three fading pulses | Same | A 2 s vibration, or a shock if you allow it |
+| A kick | A short buzz, stronger for stronger kicks (a double for big ones) | A deep thud, then a few uneven squirms at shifting pitch (a double for big ones) | A short vibration (1 s on PiShock's web API) |
+| A contraction | A 30-second wave, up and down | A slow deep squeeze that tightens and lets go | A 2 s vibration, or a shock if you allow it |
+| The water breaking | Three fading pulses | A pop, a gush, then slowing drips | A 2 s vibration, or a shock if you allow it |
 | The birth (or laying) | A heartbeat, then a long hug | Same | A 2 s vibration, or a shock if you allow it |
 
-Turn each one on or off under **What you feel**, at the bottom of the card. Each shocker also has its own ticks (see [Shockers](#shockers)).
+Turn each one on or off under **What you feel**, at the top of the card. Each shocker also has its own ticks (see [Shockers](#shockers)).
 
 ---
 
@@ -48,7 +48,7 @@ Turn each one on or off under **What you feel**, at the bottom of the card. Each
 
 Pregnancy OSC sends its own values straight to OGB. **You don't add anything to your avatar.** VRChat never sees them; only OGB does.
 
-<img src="screenshots/feel-toys.png" alt="Feel it: Toys (OGB) on, OGB found, strength and the names to use in OGB" width="540">
+<img src="screenshots/feel-toys.png" alt="Feel it: Toys (OGB) on, OGB found, strength, hold longer and fade out" width="540">
 
 ### Set it up, step by step
 
@@ -67,9 +67,11 @@ Pregnancy OSC sends its own values straight to OGB. **You don't add anything to 
    | `PregnancyOSC/Moment` | The water breaking and the birth |
 
    Use `PregnancyOSC/All` for one toy that feels everything. Or link different toys (or the same toy more than once) to different names. You can add OGB's own **Scale** or **Dead zone** to a link too.
-7. **Join VRChat** (OGB only listens while VRChat is connected) and press **Test toys** in Pregnancy OSC. Your toy should give a short double buzz.
+7. The names are also under **Set up in OGB** in the card. **Join VRChat** (OGB only listens while VRChat is connected) and press **Test toys** in Pregnancy OSC. Your toy should give a short double buzz.
 
 The **Strength** slider in Pregnancy OSC scales everything sent to OGB (100% sends the full value).
+
+**Hold longer** makes each buzz last up to 3 seconds longer, for toys that need a moment to get going or kicks that feel like a blip. With it on, **Fade out** eases the extra time off instead of stopping at once.
 
 ### If it doesn't work
 
@@ -85,11 +87,13 @@ How the values are sent is in [osc-parameters.md](osc-parameters.md#2e-sent-to-o
 
 ## SteamVR controllers
 
-<img src="screenshots/feel-controllers.png" alt="Feel it: SteamVR controllers, which hand and strength" width="540">
+<img src="screenshots/feel-controllers.png" alt="Feel it: SteamVR controllers, the battery note, which hand and strength" width="540">
 
 1. Start SteamVR, then turn on **SteamVR controllers**.
 2. Wait for **✅ Ready**, pick **Both**, **Left** or **Right**, and set the **Strength**.
 3. Press **Test controllers**.
+
+🔋 This uses more controller battery, mostly in labor: each contraction plays for 30 seconds.
 
 Trackers can't buzz (they have no motor). The app adds a binding called **Pregnancy OSC** for Index, Vive, Quest/Rift, WMR, HP, Cosmos and Pico controllers. If yours don't buzz, check **SteamVR > Settings > Controllers > Manage Controller Bindings** for Pregnancy OSC.
 

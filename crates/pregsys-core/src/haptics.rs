@@ -29,6 +29,10 @@ pub struct HapticSettings {
     pub ogb_warned: bool,
     /// 0 to 1: scales what OGB gets.
     pub ogb_strength: f32,
+    /// Toys: each buzz lasts this much longer (ms, 0 to `OGB_HOLD_MAX_MS`).
+    pub ogb_hold_ms: u32,
+    /// Toys: the held part eases off instead of stopping at once.
+    pub ogb_fade: bool,
     /// Buzz SteamVR controllers.
     pub controllers: bool,
     /// 0 to 1: scales the controller buzz.
@@ -48,8 +52,10 @@ impl Default for HapticSettings {
             ogb: false,
             ogb_warned: false,
             ogb_strength: 1.0,
+            ogb_hold_ms: 0,
+            ogb_fade: true,
             controllers: false,
-            controller_strength: 0.6,
+            controller_strength: 0.8,
             hand: Hand::Both,
             kicks: true,
             contractions: true,
@@ -360,11 +366,120 @@ pub fn pattern(f: Feel) -> Vec<Buzz> {
     }
 }
 
+/// One controller pulse: like a `Buzz`, plus the motor's frequency (Hz).
+/// Low is a deep thud, high a fizzy flutter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pulse {
+    pub at_ms: i64,
+    pub ms: i64,
+    pub level: f32,
+    pub hz: f32,
+}
+
+/// The frequencies controller pulses stay within (what SteamVR controllers play).
+pub const PULSE_HZ: std::ops::RangeInclusive<f32> = 30.0..=260.0;
+
+/// A small repeatable random source, so each kick wriggles a bit differently.
+struct Wobble(u32);
+
+impl Wobble {
+    fn new(seed: u32) -> Self {
+        Self(seed.wrapping_mul(2_654_435_761).max(1))
+    }
+    /// 0 to 1.
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 % 10_000) as f32 / 10_000.0
+    }
+    fn between(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + (hi - lo) * self.next()
+    }
+}
+
+/// How each feel plays on SteamVR controllers. Not a plain buzz: a kick is a
+/// deep thud, then a few uneven squirms at shifting pitch (`seed` changes
+/// them a little each time). A contraction is a slow deep squeeze that
+/// tightens and lets go; the water breaking a pop, a gush, then drips; the
+/// birth a heartbeat and a long hug.
+pub fn controller_pattern(f: Feel, seed: u32) -> Vec<Pulse> {
+    let mut w = Wobble::new(seed);
+    let mut out = Vec::new();
+    // A thud and its squirms, from `t`; returns when it ends.
+    let kick = |out: &mut Vec<Pulse>, w: &mut Wobble, t: i64, thud: f32, thud_ms: i64, squirms: usize| -> i64 {
+        out.push(Pulse { at_ms: t, ms: thud_ms, level: thud, hz: w.between(42.0, 60.0) });
+        let mut at = t + thud_ms;
+        for i in 0..squirms {
+            at += w.between(20.0, 60.0) as i64;
+            let ms = w.between(35.0, 75.0) as i64;
+            let fade = 1.0 - i as f32 / (squirms as f32 + 1.0) * 0.5;
+            out.push(Pulse { at_ms: at, ms, level: thud * fade * w.between(0.55, 0.9), hz: w.between(85.0, 230.0) });
+            at += ms;
+        }
+        at
+    };
+    match f {
+        Feel::Kick(KickStrength::Weak) => {
+            kick(&mut out, &mut w, 0, 0.6, 70, 2);
+        }
+        Feel::Kick(KickStrength::Strong) => {
+            kick(&mut out, &mut w, 0, 0.85, 90, 4);
+        }
+        // A double kick with a long squirm after.
+        Feel::Kick(KickStrength::Extreme) => {
+            let end = kick(&mut out, &mut w, 0, 1.0, 110, 3);
+            kick(&mut out, &mut w, end + 180, 1.0, 120, 5);
+        }
+        // A slow squeeze over the contraction: deeper and stronger at its peak.
+        Feel::Contraction => {
+            let (step, len) = (300, 230);
+            let steps = crate::labor::CONTRACTION_MS / step;
+            for i in 0..steps {
+                let t = i as f32 / (steps - 1) as f32;
+                let wave = (t * std::f32::consts::PI).sin();
+                let level = (0.2 + 0.75 * wave + w.between(-0.05, 0.05)).clamp(0.0, 1.0);
+                out.push(Pulse { at_ms: i * step, ms: len, level, hz: 40.0 + 45.0 * wave + w.between(-6.0, 6.0) });
+            }
+        }
+        // A pop, a gush, then drips that slow down.
+        Feel::WaterBroke => {
+            out.push(Pulse { at_ms: 0, ms: 45, level: 1.0, hz: 240.0 });
+            let mut at = 120;
+            for i in 0..6 {
+                let k = i as f32 / 5.0;
+                out.push(Pulse { at_ms: at, ms: 100, level: 0.9 - 0.5 * k, hz: 60.0 + 60.0 * k });
+                at += 110;
+            }
+            for i in 0..6 {
+                at += w.between(150.0, 420.0) as i64 + i * 40;
+                out.push(Pulse { at_ms: at, ms: 35, level: 0.5 - 0.04 * i as f32, hz: w.between(170.0, 240.0) });
+            }
+        }
+        // A heartbeat, then a long hug.
+        Feel::Birth => {
+            for beat in 0..4 {
+                let t = beat * 800;
+                out.push(Pulse { at_ms: t, ms: 100, level: 0.75, hz: 55.0 });
+                out.push(Pulse { at_ms: t + 220, ms: 80, level: 0.55, hz: 65.0 });
+            }
+            out.push(Pulse { at_ms: 3400, ms: 1500, level: 0.95, hz: 45.0 });
+        }
+    }
+    for p in &mut out {
+        p.level = p.level.clamp(0.0, 1.0);
+        p.hz = p.hz.clamp(*PULSE_HZ.start(), *PULSE_HZ.end());
+    }
+    out
+}
+
 /// OGB reads values on its own clock and the engine ticks every 200 ms, so a
 /// buzz shorter than this could be missed: OGB gets at least this long.
 pub const OGB_MIN_MS: i64 = 400;
 /// A level that's on is sent again this often (OGB forgets on avatar changes).
 pub const OGB_RESEND_MS: i64 = 1000;
+/// Toys: the most "Hold longer" adds to each buzz.
+pub const OGB_HOLD_MAX_MS: u32 = 3_000;
 
 /// What's playing on OGB's channels.
 #[derive(Debug, Default)]
@@ -379,15 +494,21 @@ impl Player {
         self.playing.extend(pattern(f).into_iter().map(|b| (c, now_ms, b)));
     }
 
-    /// Each channel's level now (0 to 1, in `CHANNELS` order). Finished buzzes go.
-    pub fn levels(&mut self, now_ms: i64) -> [f32; 3] {
-        self.playing.retain(|(_, start, b)| now_ms < start + b.at_ms + b.ms.max(OGB_MIN_MS));
+    /// Each channel's level now (0 to 1, in `CHANNELS` order), with each buzz
+    /// held `hold_ms` longer (eased off over the hold when `fade`). Finished
+    /// buzzes go.
+    pub fn levels(&mut self, now_ms: i64, hold_ms: u32, fade: bool) -> [f32; 3] {
+        let hold = hold_ms.min(OGB_HOLD_MAX_MS) as i64;
+        let len = |b: &Buzz| (b.ms + hold).max(OGB_MIN_MS);
+        self.playing.retain(|(_, start, b)| now_ms < start + b.at_ms + len(b));
         let mut out = [0.0f32; 3];
         for (c, start, b) in &self.playing {
             let from = start + b.at_ms;
-            if now_ms >= from && now_ms < from + b.ms.max(OGB_MIN_MS) {
+            if now_ms >= from && now_ms < from + len(b) {
+                let held = now_ms - from - b.ms;
+                let level = if fade && hold > 0 && held > 0 { b.level * (1.0 - held as f32 / hold as f32).max(0.0) } else { b.level };
                 let i = CHANNELS.iter().position(|x| x == c).unwrap_or(0);
-                out[i] = out[i].max(b.level);
+                out[i] = out[i].max(level);
             }
         }
         out
@@ -490,11 +611,50 @@ mod tests {
     fn ogb_holds_short_buzzes_long_enough() {
         let mut p = Player::default();
         p.play(Feel::Kick(KickStrength::Weak), 1000);
-        assert_eq!(p.levels(1000), [0.35, 0.0, 0.0]);
+        assert_eq!(p.levels(1000, 0, false), [0.35, 0.0, 0.0]);
         // Past the 140 ms buzz, still on for OGB.
-        assert_eq!(p.levels(1000 + 300)[0], 0.35);
-        assert_eq!(p.levels(1000 + OGB_MIN_MS), [0.0; 3]);
+        assert_eq!(p.levels(1000 + 300, 0, false)[0], 0.35);
+        assert_eq!(p.levels(1000 + OGB_MIN_MS, 0, false), [0.0; 3]);
         assert!(p.idle());
+    }
+
+    #[test]
+    fn hold_longer_keeps_toys_going_and_can_fade() {
+        let mut p = Player::default();
+        p.play(Feel::Kick(KickStrength::Weak), 0);
+        // 140 ms buzz + 1 s hold, no fade: full level to the end.
+        assert_eq!(p.levels(1000, 1000, false)[0], 0.35);
+        assert_eq!(p.levels(1140, 1000, false)[0], 0.0);
+        let mut p = Player::default();
+        p.play(Feel::Kick(KickStrength::Weak), 0);
+        // Fading: full during the buzz, half way down half way through the hold.
+        assert_eq!(p.levels(100, 1000, true)[0], 0.35);
+        assert!((p.levels(640, 1000, true)[0] - 0.175).abs() < 0.01);
+        // The hold is capped.
+        let mut p = Player::default();
+        p.play(Feel::Kick(KickStrength::Weak), 0);
+        assert_eq!(p.levels(140 + OGB_HOLD_MAX_MS as i64, 60_000, false)[0], 0.0);
+    }
+
+    #[test]
+    fn controller_patterns_are_uneven_and_in_range() {
+        let all = [Feel::Kick(KickStrength::Weak), Feel::Kick(KickStrength::Strong), Feel::Kick(KickStrength::Extreme), Feel::Contraction, Feel::WaterBroke, Feel::Birth];
+        for seed in 0..50 {
+            for f in all {
+                let p = controller_pattern(f, seed);
+                assert!(!p.is_empty());
+                assert!(p.iter().all(|b| (0.0..=1.0).contains(&b.level) && b.ms > 0 && b.at_ms >= 0 && PULSE_HZ.contains(&b.hz)), "{f:?}");
+                // One at a time: a new one on a controller cuts the last one off.
+                assert!(p.windows(2).all(|w| w[1].at_ms >= w[0].at_ms + w[0].ms), "{f:?} overlaps");
+            }
+        }
+        // A kick isn't one flat buzz: a deep thud, then higher squirms.
+        let k = controller_pattern(Feel::Kick(KickStrength::Strong), 7);
+        assert!(k.len() > 2 && k[0].hz < 70.0 && k[1..].iter().all(|p| p.hz > 80.0));
+        // And not the same every time.
+        assert_ne!(k, controller_pattern(Feel::Kick(KickStrength::Strong), 8));
+        let c = controller_pattern(Feel::Contraction, 1);
+        assert!(c.last().unwrap().at_ms + c.last().unwrap().ms <= crate::labor::CONTRACTION_MS);
     }
 
     #[test]
@@ -502,7 +662,7 @@ mod tests {
         let mut p = Player::default();
         p.play(Feel::Birth, 0);
         p.play(Feel::Kick(KickStrength::Strong), 0);
-        let l = p.levels(10);
+        let l = p.levels(10, 0, false);
         assert_eq!(l[0], 0.7);
         assert_eq!(l[2], 0.6);
         let s = HapticSettings { kicks: false, ..Default::default() };

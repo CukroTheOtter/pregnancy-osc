@@ -95,6 +95,13 @@
   const feelOn = $derived(h.ogb || h.controllers || h.pishock.on);
   /** The app never shocks harder than this (SHOCK_HARD_MAX in haptics.rs). */
   const SHOCK_HARD_MAX = 50;
+  /** The most "Hold longer" adds (OGB_HOLD_MAX_MS in haptics.rs). */
+  const OGB_HOLD_MAX_MS = 3000;
+  const FEEL_WHAT: ["kicks" | "contractions" | "moments", string, string][] = [
+    ["kicks", "💓 Kicks", "Stronger kicks feel stronger"],
+    ["contractions", "🌊 Contractions", "A slow squeeze for each one"],
+    ["moments", "✨ Big moments", "The water breaking and the birth"],
+  ];
   const PI_WARNING =
     "You use a shocker at your own risk. Staying safe is up to you.\n\n" +
     "Pregnancy OSC is a fun app, not a safety device. It can send late, at the wrong time, or not at all, and it can break.\n\n" +
@@ -312,7 +319,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
     updating = "";
   }
 
-  // "Set height now": SteamVR measures your headset (see steamvr.rs).
+  // "Set height now": SteamVR measures your headset (see steamvr/posture.rs).
   let settingHeight = $state(false);
   async function measureHeight() {
     settingHeight = true;
@@ -1044,66 +1051,91 @@ It counts toward the limits (one a minute, 10 an hour).`,
 
   <Section id="feel" title="📳 Feel it">
     {#snippet extra()}<span class="pill" class:ok={feelOn} class:off={!feelOn}>{feelOn ? "on" : "off"}</span>{/snippet}
-    <span class="muted small">Feel kicks and labor: on toys through OGB (OscGoesBrrr), as a buzz on your SteamVR controllers, or on a PiShock or OpenShock. Everything starts off.</span>
-    <Toggle bind:checked={h.ogb} label="Toys (OGB)" hint="Sends to OscGoesBrrr, which drives your toys. Nothing to add to your avatar." onchange={(on) => toggleOgb(on)} />
-    {#if h.ogb}
-      <span class="small" class:muted={!!status?.ogbPort}>{status?.ogbPort ? `✅ OGB found (port ${status.ogbPort})` : "⏳ OGB isn't running (or isn't using OSCQuery)"}</span>
-      <label class="field">Strength: {Math.round(h.ogbStrength * 100)}%
-        <input type="range" min="0.1" max="1" step="0.05" bind:value={h.ogbStrength} oninput={() => commit()} />
-      </label>
+    <span class="muted small">Feel kicks and labor on toys, your controllers or a shocker. Turn on what you have. Everything starts off.</span>
+    {#if feelOn}
       <div class="field">
-        <strong>Set up in OGB</strong>
-        <span class="hint">In OGB, on a toy, click <strong>Link To...</strong> → <strong>VRC Avatar Parameter</strong> and type one of these:</span>
-        <span class="hint"><code>PregnancyOSC/All</code> everything · <code>PregnancyOSC/Kick</code> · <code>PregnancyOSC/Contraction</code> · <code>PregnancyOSC/Moment</code> (water breaking, birth)</span>
-        <span class="hint">Works while you're in VRChat (OGB only listens then).</span>
-      </div>
-      <div class="row"><button class="soft small" disabled={!status?.ogbPort} onclick={() => api.testFeel(true).catch(errorToast)}>Test toys</button></div>
-    {/if}
-    <Toggle bind:checked={h.controllers} label="SteamVR controllers" hint="A buzz on your controllers. Trackers can't buzz (they have no motor)." onchange={() => commit()} />
-    {#if h.controllers}
-      <span class="small" class:muted={status?.vrBuzzReady}>{status?.vrBuzzReady ? "✅ Ready" : status?.steamvrRunning ? "⏳ Connecting to SteamVR…" : "⏳ SteamVR isn't running"}</span>
-      <div class="field">
-        <strong>Which hand</strong>
+        <strong>What you feel</strong>
         <div class="choices three">
-          {#each [["both", "Both"], ["left", "Left"], ["right", "Right"]] as [k, l]}
-            <button class="opt" class:on={h.hand === k} onclick={() => { h.hand = k as HapticSettings["hand"]; commit(); }}><strong>{l}</strong></button>
+          {#each FEEL_WHAT as [k, l, d] (k)}
+            <button class="opt" class:on={h[k]} aria-pressed={h[k]} onclick={() => { h[k] = !h[k]; commit(); }}><strong>{l}</strong><span>{d}</span></button>
           {/each}
         </div>
       </div>
-      <label class="field">Strength: {Math.round(h.controllerStrength * 100)}%
-        <input type="range" min="0.1" max="1" step="0.05" bind:value={h.controllerStrength} oninput={() => commit()} />
-      </label>
-      <div class="row"><button class="soft small" disabled={!status?.vrBuzzReady} onclick={() => api.testFeel(false).catch(errorToast)}>Test controllers</button></div>
     {/if}
-    <Toggle bind:checked={h.pishock.on} label="Shocker (PiShock or OpenShock)" hint="Vibrates for kicks. Shocks only for big moments, and only if you arm them." onchange={(on) => togglePi(on)} />
-    {#if h.pishock.on}
-      <span class="small warn">⚠️ At your own risk. The app isn't a safety device and can fail. <button class="link" onclick={() => confirmAsk({ title: "Shocker safety ⚠️", text: PI_WARNING, ok: "OK", cancel: null })}>Read the warning</button></span>
-      <div class="field">
-        <strong>Connection</strong>
-        <div class="choices three">
-          {#each LINKS as [k, l, d] (k)}
-            <button class="opt" class:on={h.pishock.link === k} onclick={() => pickLink(k)}><strong>{l}</strong><span>{d}</span></button>
-          {/each}
-        </div>
-      </div>
-      <div class="field">
-        {#if h.pishock.link === "piShockWeb"}
-          <input bind:value={pi.username} placeholder="PiShock username" aria-label="PiShock username" autocomplete="off" />
-          <input bind:value={pi.apikey} type="password" placeholder={pi.hasKey ? "API key (saved)" : "API key"} aria-label="PiShock API key" autocomplete="off" />
-          <span class="hint">From pishock.com: your API key under Account. Whole seconds only, so kicks are 1-second buzzes. Share-code limits apply on top of the app's.</span>
-          <div class="row"><button class="soft small" onclick={saveLogin}>Save</button></div>
-        {:else if h.pishock.link === "piShockUsb"}
-          <span class="hint">Plug your PiShock hub into this PC by USB (it needs V3 firmware). No internet or account. The hub doesn't say whether a command worked, and share-code limits don't apply here: only the app's.</span>
-        {:else}
-          <input bind:value={pi.token} type="password" placeholder={pi.hasToken ? "API token (saved)" : "API token"} aria-label="OpenShock API token" autocomplete="off" />
-          <span class="hint">From openshock.app: Settings, API tokens.</span>
-          <input bind:value={pi.openshockServer} placeholder="Server: https://api.openshock.app" aria-label="OpenShock server" autocomplete="off" />
-          <span class="hint">Only if you run your own OpenShock server: its API address. Leave empty for openshock.app.{#if pi.openshockServer.trim().startsWith("http://")} ⚠️ http:// sends your token unencrypted: only use it on your own network.{/if}</span>
-          <div class="row"><button class="soft small" onclick={saveLogin}>Save</button></div>
+
+    <div class="out" class:on={h.ogb}>
+      <Toggle bind:checked={h.ogb} label="🧸 Toys (OGB)" hint="Through OscGoesBrrr. Nothing to add to your avatar." onchange={(on) => toggleOgb(on)} />
+      {#if h.ogb}
+        <span class="small" class:muted={!!status?.ogbPort}>{status?.ogbPort ? `✅ OGB found (port ${status.ogbPort})` : "⏳ OGB isn't running (or isn't using OSCQuery)"}</span>
+        <label class="field">Strength: {Math.round(h.ogbStrength * 100)}%
+          <input type="range" min="0.1" max="1" step="0.05" bind:value={h.ogbStrength} oninput={() => commit()} />
+        </label>
+        <label class="field">Hold longer: {h.ogbHoldMs ? `+${(h.ogbHoldMs / 1000).toFixed(h.ogbHoldMs % 1000 ? 2 : 0)} s` : "off"}
+          <input type="range" min="0" max={OGB_HOLD_MAX_MS} step="250" bind:value={h.ogbHoldMs} oninput={() => commit()} />
+          <span class="hint">Each buzz lasts this much longer, so short kicks don't feel like a blip.</span>
+        </label>
+        {#if h.ogbHoldMs > 0}
+          <Toggle bind:checked={h.ogbFade} label="Fade out" hint="The extra time eases off instead of stopping at once." onchange={() => commit()} />
         {/if}
-      </div>
-      <div class="field">
-        <strong>Your shockers</strong>
+        <details class="details">
+          <summary>Set up in OGB</summary>
+          <span class="hint">In OGB, on a toy, click <strong>Link To...</strong> → <strong>VRC Avatar Parameter</strong> and type one of these:</span>
+          <span class="hint"><code>PregnancyOSC/All</code> everything · <code>PregnancyOSC/Kick</code> · <code>PregnancyOSC/Contraction</code> · <code>PregnancyOSC/Moment</code> (water breaking, birth)</span>
+          <span class="hint">Works while you're in VRChat (OGB only listens then).</span>
+        </details>
+        <div class="row"><button class="soft small" disabled={!status?.ogbPort} onclick={() => api.testFeel(true).catch(errorToast)}>Test toys</button></div>
+      {/if}
+    </div>
+
+    <div class="out" class:on={h.controllers}>
+      <Toggle bind:checked={h.controllers} label="🎮 SteamVR controllers" hint="Kicks thump and squirm, contractions squeeze. Trackers can't buzz." onchange={() => commit()} />
+      {#if h.controllers}
+        <span class="small" class:muted={status?.vrBuzzReady}>{status?.vrBuzzReady ? "✅ Ready" : status?.steamvrRunning ? "⏳ Connecting to SteamVR…" : "⏳ SteamVR isn't running"}</span>
+        <span class="small">🔋 Uses more controller battery, mostly in labor (each contraction buzzes for 30 seconds).</span>
+        <div class="field">
+          <strong>Which hand</strong>
+          <div class="choices three">
+            {#each [["both", "Both"], ["left", "Left"], ["right", "Right"]] as [k, l]}
+              <button class="opt" class:on={h.hand === k} onclick={() => { h.hand = k as HapticSettings["hand"]; commit(); }}><strong>{l}</strong></button>
+            {/each}
+          </div>
+        </div>
+        <label class="field">Strength: {Math.round(h.controllerStrength * 100)}%
+          <input type="range" min="0.1" max="1" step="0.05" bind:value={h.controllerStrength} oninput={() => commit()} />
+        </label>
+        <div class="row"><button class="soft small" disabled={!status?.vrBuzzReady} onclick={() => api.testFeel(false).catch(errorToast)}>Test controllers</button></div>
+      {/if}
+    </div>
+
+    <div class="out" class:on={h.pishock.on}>
+      <Toggle bind:checked={h.pishock.on} label="⚡ Shocker (PiShock or OpenShock)" hint="Vibrates for kicks. Shocks only for big moments, and only if you arm them." onchange={(on) => togglePi(on)} />
+      {#if h.pishock.on}
+        <span class="small warn">⚠️ At your own risk. The app isn't a safety device and can fail. <button class="link" onclick={() => confirmAsk({ title: "Shocker safety ⚠️", text: PI_WARNING, ok: "OK", cancel: null })}>Read the warning</button></span>
+        <div class="step">
+          <strong>1 · Connection</strong>
+          <div class="choices three">
+            {#each LINKS as [k, l, d] (k)}
+              <button class="opt" class:on={h.pishock.link === k} onclick={() => pickLink(k)}><strong>{l}</strong><span>{d}</span></button>
+            {/each}
+          </div>
+          {#if h.pishock.link === "piShockWeb"}
+            <input bind:value={pi.username} placeholder="PiShock username" aria-label="PiShock username" autocomplete="off" />
+            <input bind:value={pi.apikey} type="password" placeholder={pi.hasKey ? "API key (saved)" : "API key"} aria-label="PiShock API key" autocomplete="off" />
+            <span class="hint">From pishock.com: your API key under Account. Whole seconds only, so kicks are 1-second buzzes. Share-code limits apply on top of the app's.</span>
+            <div class="row"><button class="soft small" onclick={saveLogin}>Save</button></div>
+          {:else if h.pishock.link === "piShockUsb"}
+            <span class="hint">Plug your PiShock hub into this PC by USB (it needs V3 firmware). No internet or account. The hub doesn't say whether a command worked, and share-code limits don't apply here: only the app's.</span>
+          {:else}
+            <input bind:value={pi.token} type="password" placeholder={pi.hasToken ? "API token (saved)" : "API token"} aria-label="OpenShock API token" autocomplete="off" />
+            <span class="hint">From openshock.app: Settings, API tokens.</span>
+            <input bind:value={pi.openshockServer} placeholder="Server: https://api.openshock.app" aria-label="OpenShock server" autocomplete="off" />
+            <span class="hint">Only if you run your own OpenShock server: its API address. Leave empty for openshock.app.{#if pi.openshockServer.trim().startsWith("http://")} ⚠️ http:// sends your token unencrypted: only use it on your own network.{/if}</span>
+            <div class="row"><button class="soft small" onclick={saveLogin}>Save</button></div>
+          {/if}
+          <span class="hint">Kept on this PC only, encrypted, never in backups.</span>
+        </div>
+        <div class="step">
+          <strong>2 · Your shockers</strong>
         {#each myShockers as x (x.key)}
           <div class="shocker" class:off={!x.role.on}>
             <div class="row">
@@ -1151,15 +1183,16 @@ It counts toward the limits (one a minute, 10 an hour).`,
             {/each}
           {/if}
         {/if}
-        <span class="hint">Kept on this PC only, encrypted, never in backups. Each shocker feels what's ticked; the limits below are shared by all of them.</span>
-        {#if piMsg}<span class="small muted">{piMsg}</span>{:else if status?.pishockLast}<span class="small muted">Last: {status.pishockLast}</span>{/if}
-      </div>
-      <label class="field">Vibration: {h.pishock.vibrate}
-        <input type="range" min="1" max="100" step="1" bind:value={h.pishock.vibrate} oninput={() => commit()} />
-        <span class="hint">A big kick. Smaller kicks are softer and shorter. At most one command every 3 seconds.</span>
-      </label>
-      <div class="field">
-        <strong>⚡ Shocks (big moments only)</strong>
+          <span class="hint">Each shocker feels what's ticked. The limits are shared by all of them.</span>
+          {#if piMsg}<span class="small muted">{piMsg}</span>{:else if status?.pishockLast}<span class="small muted">Last: {status.pishockLast}</span>{/if}
+        </div>
+        <label class="step">
+          <strong>3 · Vibration: {h.pishock.vibrate}</strong>
+          <input type="range" min="1" max="100" step="1" bind:value={h.pishock.vibrate} oninput={() => commit()} />
+          <span class="hint">A big kick. Smaller kicks are softer and shorter. At most one command every 3 seconds.</span>
+        </label>
+        <div class="step">
+          <strong>4 · ⚡ Shocks (big moments only)</strong>
         <Toggle bind:checked={h.pishock.shockContractions} label="Contractions" onchange={() => commit()} />
         <Toggle bind:checked={h.pishock.shockMoments} label="Water breaking and birth" onchange={() => commit()} />
         <label class="field">Shock strength: {h.pishock.shockMax}
@@ -1173,17 +1206,10 @@ It counts toward the limits (one a minute, 10 an hour).`,
           <span class="hint">Off until you arm them, every time the app starts, and only on shockers set to ⚡ May shock. Until then big moments vibrate.</span>
           <div class="row"><button class="soft small danger" disabled={!status?.pishockReady || (!h.pishock.shockContractions && !h.pishock.shockMoments) || !myShockers.some((x) => x.role.on && x.role.shocks)} onclick={() => armShocks(true)}>Arm shocks</button></div>
         {/if}
-      </div>
-      <span class="small muted">VRChat's Safe Mode (the panic button) stops everything here and disarms shocks. Disarming stops anything running too (USB and OpenShock).</span>
-    {/if}
-    {#if feelOn}
-      <div class="field">
-        <strong>What you feel</strong>
-        <Toggle bind:checked={h.kicks} label="Kicks" hint="Stronger kicks feel stronger" onchange={() => commit()} />
-        <Toggle bind:checked={h.contractions} label="Contractions" hint="A slow wave, up and down, for each one" onchange={() => commit()} />
-        <Toggle bind:checked={h.moments} label="Big moments" hint="The water breaking, and the birth (or laying)" onchange={() => commit()} />
-      </div>
-    {/if}
+        </div>
+        <span class="small muted">VRChat's Safe Mode (the panic button) stops everything here and disarms shocks. Disarming stops anything running too (USB and OpenShock).</span>
+      {/if}
+    </div>
   </Section>
 
   <h3 class="cat" hidden={searching}>App</h3>
@@ -1717,6 +1743,13 @@ It counts toward the limits (one a minute, 10 an hour).`,
   }
   .warn { color: var(--danger, #e0605c); }
   .link { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+  /* Feel it: one card per output, the shocker's setup in numbered steps. */
+  .out { display: grid; gap: 8px; padding: 4px 12px 10px; border: 1px solid var(--line); border-radius: 14px; }
+  .out.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, transparent); }
+  .out:not(.on) { padding-bottom: 4px; }
+  .step { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .out span.hint { font-weight: 400; color: var(--muted); font-size: 0.8rem; }
+  .out details { display: grid; gap: 4px; }
   .shocker { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
   .shocker.off { opacity: 0.7; }
   .bits { display: flex; flex-wrap: wrap; gap: 6px 14px; }

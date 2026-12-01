@@ -332,6 +332,13 @@ function newLabor(p: Pregnancy, now: number, cause: NonNullable<Pregnancy["labor
   return { phase: "early", startedMs: now, elapsedMs: 0, waterFirst: false, waterBrokeMs: null, paused: false, partnerAtBirth: false, cause, eggs: isEggs(p) };
 }
 
+/** model.rs `Pregnancy::note_worn`: worn right now (joins a stretch seen within 30 s). */
+function noteWorn(p: Pregnancy, now: number) {
+  const last = (p.worn ??= []).at(-1);
+  if (last && now >= last.toMs && now - last.toMs <= 30_000) last.toMs = now;
+  else p.worn.push({ fromMs: now, toMs: now });
+}
+
 function createPregnancy(opts: NewPregnancy & { partner?: Partner; babyCount?: number | null }): Pregnancy {
   const now = Date.now();
   const s = data.settings;
@@ -358,6 +365,8 @@ function createPregnancy(opts: NewPregnancy & { partner?: Partner; babyCount?: n
     conceivedMs: opts.source === "conception" ? (opts.startMs ?? now) : null,
     genders: [],
     kicks: [],
+    // engine.rs `note_worn`: worn from the start (the preview is always "wearing" it).
+    worn: [{ fromMs: now, toMs: now }],
     milestones: [],
     oscHints: { speciesIndex: null },
   };
@@ -495,6 +504,8 @@ export const mock = {
   },
   async get_status() {
     hatchDue(Date.now());
+    const worn = pregnancyFor(data, data.currentAvatarId);
+    if (worn) noteWorn(worn, Date.now());
     return status();
   },
   async take_load_warning() {
@@ -1038,6 +1049,7 @@ export const mock = {
     const p = pregnancyFor(data, data.currentAvatarId);
     if (p) {
       (p.kicks ??= []).push({ timeMs: Date.now(), strength, debug: true });
+      noteWorn(p, Date.now());
       changed();
     }
     emit("kick", strength);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, errorToast } from "../lib/app.svelte";
   import { api } from "../lib/api";
-  import { busiest, HOUR_MS, kickBins, kickHours, partnerBars, pickSession, runs, smoothPath, wakeWindows, type KickHour } from "../lib/kicks";
+  import { busiest, HOUR_MS, kickBins, kickHours, offStretches, partnerBars, pickSession, runs, smoothPath, wakeWindows, type KickHour } from "../lib/kicks";
   import type { KickChartStyle, Pregnancy, Settings } from "../lib/types";
 
   // Belly activity this VRChat session while you wear the avatar, else its
@@ -131,11 +131,18 @@
     app.data?.settings.kicksWithPartner ? partnerBars(shown, view.start, view.binMs, hours.length) : hours.map(() => false),
   );
   const partnerRuns = $derived(runs(together));
+  // Not wearing it (or VRChat not linked): greyed out, so an empty stretch isn't a puzzle.
+  const off = $derived(offStretches(p.worn ?? [], view.start, Math.min(end, view.to), worn && !!app.status?.vrchatRunning));
+  const offIn = (h: KickHour) => {
+    const a = h.startMs, b = Math.min(h.startMs + view.binMs, view.to);
+    const covered = off.reduce((s, o) => s + Math.max(0, Math.min(b, o.toMs) - Math.max(a, o.fromMs)), 0);
+    return b > a && covered >= (b - a) / 2;
+  };
   const wokenIn = (h: KickHour) => awake.some((w) => w.fromMs < h.startMs + view.binMs && w.toMs > h.startMs);
 
   function detail(i: number): string {
     const h = hours[i];
-    const why = [together[i] && "partner here", wokenIn(h) && "woken by a WooHoo"].filter(Boolean).map((w) => ` · ${w}`).join("");
+    const why = [offIn(h) && "not wearing it", together[i] && "partner here", wokenIn(h) && "woken by a WooHoo"].filter(Boolean).map((w) => ` · ${w}`).join("");
     if (!h.total) return `${span(h)}: no kicks${why}`;
     const parts = [h.extreme && `${h.extreme} big`, h.strong && `${h.strong} strong`, h.weak && `${h.weak} little`].filter(Boolean);
     return `${span(h)}: ${plural(h.total, "kick")} (${parts.join(", ")})${why}`;
@@ -168,6 +175,10 @@
           <stop offset="0" class="stop-partner" stop-opacity="0.32" />
           <stop offset="0.75" class="stop-partner" stop-opacity="0" />
         </linearGradient>
+        <pattern id="kc-off-{p.id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="6" height="6" class="off-bg" />
+          <line x1="0" y1="0" x2="0" y2="6" class="off-line" />
+        </pattern>
         <linearGradient id="kc-wake-{p.id}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" class="stop-wake" stop-opacity="0.2" />
           <stop offset="0.55" class="stop-wake" stop-opacity="0" />
@@ -175,6 +186,10 @@
       </defs>
       {#each [0.25, 0.5, 0.75] as g}<line class="grid" x1="0" x2={width} y1={BASE - g * (BASE - TOP)} y2={BASE - g * (BASE - TOP)} />{/each}
       <line class="base" x1="0" x2={width} y1={BASE} y2={BASE} />
+      <!-- Not wearing it: soft stripes behind everything. -->
+      {#each off as o (o.fromMs)}
+        <rect class="off" x={xAt(o.fromMs)} y={LANE} width={Math.max(2, xAt(o.toMs) - xAt(o.fromMs))} height={BASE - LANE} rx="6" fill="url(#kc-off-{p.id})" />
+      {/each}
       <!-- Your partner was there: a soft glow and a ribbon under those stretches. -->
       {#each partnerRuns as [a, b] (a)}
         {@const x = a * bw + 2}
@@ -271,14 +286,15 @@
   </p>
   <div class="legend muted small" aria-hidden="true">
     <span class="key"><i class="weak"></i>little</span><span class="key"><i class="strong"></i>strong</span><span class="key"><i class="extreme"></i>big</span>
-    {#if partnerRuns.length || awake.length}
+    {#if partnerRuns.length || awake.length || off.length}
       <span class="why">
+        {#if off.length}<span class="key"><i class="bar off"></i>not wearing it</span>{/if}
         {#if partnerRuns.length}<span class="key"><i class="bar together"></i>💞 partner here</span>{/if}
         {#if awake.length}<span class="key"><i class="bar awake"></i>💗 woken by a WooHoo</span>{/if}
       </span>
     {/if}
   </div>
-  <p class="note muted small">{view.from ? "Quiet stretches: baby was resting." : "Quiet hours: you weren't in VRChat, or baby was resting."} Tap the chart to see why it was busy.</p>
+  <p class="note muted small">{off.length ? "Striped: you weren't wearing this avatar (or its group). Other quiet stretches: baby was resting." : view.from ? "Quiet stretches: baby was resting." : "Quiet hours: you weren't in VRChat, or baby was resting."} Tap the chart to see why.</p>
 </div>
 
 <style>
@@ -512,6 +528,21 @@
   .stop-partner {
     stop-color: color-mix(in srgb, var(--accent) 50%, var(--accent-2));
   }
+  /* Not wearing it: soft grey stripes. */
+  .off {
+    pointer-events: none;
+    animation: fade-in 0.5s ease-out both;
+  }
+  .off-bg {
+    fill: color-mix(in srgb, var(--text) 4%, transparent);
+  }
+  .off-line {
+    stroke: color-mix(in srgb, var(--text) 12%, transparent);
+    stroke-width: 2;
+  }
+  .legend i.bar.off {
+    background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--text) 30%, transparent) 0 2px, transparent 2px 4px);
+  }
   .awake,
   .together-glow {
     pointer-events: none;
@@ -637,6 +668,7 @@
     .rise,
     .bubble-up,
     .bounce,
+    .off,
     .awake,
     .awake-cap,
     .woke circle,

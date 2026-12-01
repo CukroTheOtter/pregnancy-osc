@@ -208,6 +208,8 @@ pub struct VrBuzz {
     pub secs: f32,
     /// 0 to 1.
     pub amp: f32,
+    /// The motor's frequency (see `haptics::Pulse`).
+    pub hz: f32,
     pub hand: pregsys_core::haptics::Hand,
 }
 

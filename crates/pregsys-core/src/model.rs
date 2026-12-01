@@ -559,6 +559,10 @@ pub struct Pregnancy {
     pub kicks: Vec<KickEvent>,
     /// When a WooHoo woke the baby up (newest last, capped at `WAKES_KEPT`).
     pub wakes: Vec<WakeEvent>,
+    /// When you wore it (its avatar, or one in its group) with VRChat linked,
+    /// oldest first, capped at `WORN_KEPT`. The Movement chart greys out the
+    /// rest. Empty for pregnancies from before this was kept.
+    pub worn: Vec<WornSpan>,
     /// The baby's personality, if picked by hand (None: from the ID, `kick_mood()`).
     pub kick_mood: Option<crate::movement::KickMood>,
     /// Milestone keys already announced.
@@ -597,6 +601,7 @@ impl Default for Pregnancy {
             genders: Vec::new(),
             kicks: Vec::new(),
             wakes: Vec::new(),
+            worn: Vec::new(),
             kick_mood: None,
             milestones: Vec::new(),
             osc_hints: OscHints::default(),
@@ -791,6 +796,35 @@ pub struct WakeEvent {
 
 /// Wake-ups kept per pregnancy.
 pub const WAKES_KEPT: usize = 100;
+
+/// A stretch of time you wore a pregnancy's avatar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WornSpan {
+    pub from_ms: i64,
+    pub to_ms: i64,
+}
+
+/// Wear stretches kept per pregnancy.
+pub const WORN_KEPT: usize = 500;
+/// Seen again within this long: the same stretch (a missed tick, a quick reload).
+pub const WORN_GAP_MS: i64 = 30_000;
+
+impl Pregnancy {
+    /// Notes that it's worn right now. True when a new stretch started.
+    pub fn note_worn(&mut self, now_ms: i64) -> bool {
+        if let Some(last) = self.worn.last_mut() {
+            if now_ms >= last.to_ms && now_ms - last.to_ms <= WORN_GAP_MS {
+                last.to_ms = now_ms;
+                return false;
+            }
+        }
+        self.worn.push(WornSpan { from_ms: now_ms, to_ms: now_ms });
+        let extra = self.worn.len().saturating_sub(WORN_KEPT);
+        self.worn.drain(..extra);
+        true
+    }
+}
 
 /// One "something happened" moment, kept for partner stats.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -1118,6 +1152,22 @@ mod tests {
         let mut g = d.linked_group("a");
         g.sort();
         assert_eq!(g, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn wear_stretches_join_up_and_are_capped() {
+        let mut p = Pregnancy::default();
+        assert!(p.note_worn(0));
+        assert!(!p.note_worn(1_000));
+        assert!(!p.note_worn(1_000 + WORN_GAP_MS));
+        assert_eq!(p.worn, vec![WornSpan { from_ms: 0, to_ms: 1_000 + WORN_GAP_MS }]);
+        // Took it off for a while.
+        assert!(p.note_worn(10 * 60_000));
+        assert_eq!(p.worn.len(), 2);
+        for i in 0..WORN_KEPT as i64 {
+            p.note_worn(3_600_000 * (i + 1));
+        }
+        assert_eq!(p.worn.len(), WORN_KEPT);
     }
 
     #[test]

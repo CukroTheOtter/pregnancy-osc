@@ -105,6 +105,8 @@ struct Engine {
     posture: Posture,
     /// When avatars the app never read were last looked up in VRChat's OSC files.
     last_params_fill: Instant,
+    /// The Movement chart's wear stretches were last saved then.
+    last_worn_save: Instant,
     /// When labor time was last marked for saving.
     last_labor_save: Instant,
     /// Since when SteamVR has said resting (by height only) while VRChat says standing.
@@ -220,6 +222,7 @@ impl Engine {
             afk: false,
             posture: Posture::default(),
             last_params_fill: past,
+            last_worn_save: past,
             last_labor_save: past,
             height_doubt_since: None,
             shown_here: None,
@@ -397,6 +400,7 @@ impl Engine {
             self.check_due(now);
             self.tick_labor(now);
             self.check_hatched(now);
+            self.note_worn(now);
             if self.last_params_fill.elapsed() >= Duration::from_secs(60) {
                 self.last_params_fill = Instant::now();
                 self.fill_params_from_vrchat();
@@ -898,11 +902,12 @@ impl Engine {
             let s = self.shared.data.lock().unwrap().settings.haptics.clone();
             let start = Instant::now();
             let mut q = self.shared.vr_buzz_queue.lock().unwrap();
-            for b in pregsys_core::haptics::pattern(f) {
+            for b in pregsys_core::haptics::controller_pattern(f, now as u32) {
                 q.push(crate::state::VrBuzz {
                     start: start + Duration::from_millis(b.at_ms as u64),
                     secs: b.ms as f32 / 1000.0,
                     amp: b.level * s.controller_strength,
+                    hz: b.hz,
                     hand: s.hand,
                 });
             }
@@ -914,14 +919,14 @@ impl Engine {
     /// while one is on: OGB forgets values on an avatar change).
     fn tick_feel(&mut self, now: i64) {
         use pregsys_core::haptics::{ALL_ADDRESS, CHANNELS, OGB_RESEND_MS};
-        let (on, strength) = {
-            let d = self.shared.data.lock().unwrap();
-            (d.settings.haptics.ogb, d.settings.haptics.ogb_strength)
+        let (on, strength, hold, fade) = {
+            let h = &self.shared.data.lock().unwrap().settings.haptics;
+            (h.ogb, h.ogb_strength, h.ogb_hold_ms, h.ogb_fade)
         };
         if !on {
             self.feel.stop();
         }
-        let raw = self.feel.levels(now);
+        let raw = self.feel.levels(now, hold, fade);
         let mut levels = [0.0f32; 4];
         for i in 0..3 {
             levels[i] = (raw[i] * strength).clamp(0.0, 1.0);
@@ -941,6 +946,22 @@ impl Engine {
         }
         if found {
             self.ogb_sent = (levels, now);
+        }
+    }
+
+    /// Notes that the worn avatar's pregnancy is worn now (for the Movement
+    /// chart's "not worn" stretches). Saved when a stretch starts, else once a minute.
+    fn note_worn(&mut self, now: i64) {
+        if !self.linked || self.driver.loading() {
+            return;
+        }
+        let mut d = self.shared.data.lock().unwrap();
+        let Some(id) = d.current_pregnancy_id(self.driver.avatar_id()) else { return };
+        let Some(p) = d.pregnancy_mut(&id) else { return };
+        if p.note_worn(now) || self.last_worn_save.elapsed() >= Duration::from_secs(60) {
+            self.last_worn_save = Instant::now();
+            drop(d);
+            self.shared.mark_dirty();
         }
     }
 

@@ -22,13 +22,13 @@ Desktop app that drives the avatar's pregnancy over OSC. Tauri 2 + Rust + Svelte
 - Eggs (`docs/eggs.md`, keep it in step): the avatar's Eggs switch is `BodyKind::Egg` (`kind`), copied onto each pregnancy (`Pregnancy::eggs`). Kicks only if the avatar has `fetalMovement` (as for any avatar; Home hides the Movement card without it), no genders until hatched, only `EGG_SCANS` rare scans. Labor skips the water (`EGG_SPLIT`, `Labor::eggs`, never `Labor` = 2); laying is a birth everywhere (stats, achievements), then `hatch_ms` / `hatched_ms` (`actions::take_hatched`, `labor.hatch_hours`). Wording through `isEggs` / `kidWord` / `birthTitle` (`src/lib/fertility.ts`).
 - Feel it (Settings > Feel it, `docs/feel-it.md`): kicks, contractions, the water breaking and the birth as feel. Outputs:
   - Toys through OGB: `PregnancyOSC/Kick|Contraction|Moment|All`, sent straight to OGB, not avatar parameters.
-  - SteamVR controllers: a buzz.
+  - SteamVR controllers: pulses with their own frequency (`haptics::controller_pattern`: a thud, then uneven squirms).
   - Shockers.
 
   Everything is off by default; toys and the shocker each show a warning the first time (`ogbWarned`, `pishock.warned`). Where it lives:
   - `pregsys-core/src/haptics.rs`: patterns, OGB's `Player`, the shocker rules, `PiCmd`, `PiLimiter`.
   - `engine.rs`: `feel` / `feel_on` / `tick_feel`.
-  - `steamvr.rs`: the buzz, via SteamVR Input as an overlay app, with an action manifest in temp.
+  - `steamvr/`: one SteamVR connection for every job (`api.rs` connects; `posture.rs`, `notices.rs`, `buzz.rs` each one job). The buzz goes via SteamVR Input as an overlay app, with an action manifest in temp. A new SteamVR job goes here too.
   - `src-tauri/src/pishock.rs`: shocker links and the account.
 - Shockers: three links (`ShockerLink`): PiShock web, PiShock USB (Serial API) and OpenShock (a custom server is allowed). A list of shockers per link, each with a `ShockerRole`: on, kicks, contractions, moments, `shocks`.
   - **Safety rules, never weaken them:**
