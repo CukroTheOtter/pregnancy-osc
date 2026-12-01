@@ -716,8 +716,8 @@ It counts toward the limits (one a minute, 10 an hour).`,
     {#snippet extra()}<span class="pill" class:ok={s.chatbox.enabled} class:off={!s.chatbox.enabled}>{s.chatbox.enabled ? "on" : "off"}</span>{/snippet}
     <Toggle bind:checked={s.chatbox.enabled} label="Use my chatbox" hint="Everyone near you can see it. Other chatbox apps may take turns with it." onchange={() => commit()} />
     {#if s.chatbox.enabled}
-      <h3 class="sub">📊 Status</h3>
-      <Toggle bind:checked={s.chatbox.status} label="Always show pregnancy status" hint="While you're pregnant" onchange={() => commit()} />
+      <div class="out" class:on={s.chatbox.status}>
+      <Toggle bind:checked={s.chatbox.status} label="📊 Always show pregnancy status" hint="While you're pregnant" onchange={() => commit()} />
       {#if s.chatbox.status}
         <label class="field">Status text
           <input bind:value={s.chatbox.statusText} maxlength="144" placeholder="🤰 Week {'{week}'} of 40" oninput={() => commit()} />
@@ -726,8 +726,9 @@ It counts toward the limits (one a minute, 10 an hour).`,
         <Toggle checked={!s.chatbox.statusWhenHidden} label="Hide the status while my belly is hidden" hint="Hide Belly, or hidden in this instance (Safety)" onchange={(v) => { s.chatbox.statusWhenHidden = !v; commit(); }} />
         <div class="chat-preview" aria-label="Preview">{statusPreview}</div>
       {/if}
-
-      <h3 class="sub">🔔 Event messages</h3>
+      </div>
+      <div class="out on">
+      <strong class="out-title">🔔 Event messages</strong>
       <div class="field">
         <strong>Show each message for</strong>
         <div class="segmented">
@@ -748,31 +749,58 @@ It counts toward the limits (one a minute, 10 an hour).`,
         {/each}
       </div>
       <span class="muted small">Use {"{week}"}, {"{babies}"}, {"{partner}"}, {"{name}"} or {"{achievement}"} in any text. Clear one to get its default back.</span>
+      </div>
     {/if}
   </Section>
 
   <Section id="woohoos" title="💕 Detecting WooHoos">
     {#snippet extra()}{#if noPartners}<span class="pill warn">no partners</span>{/if}<span class="pill" class:ok={s.sps.enabled || s.sps.plugs} class:off={!s.sps.enabled && !s.sps.plugs}>{s.sps.enabled || s.sps.plugs ? "on" : "off"}</span>{/snippet}
-    <Toggle bind:checked={s.partnersOnly} disabled={!s.readLogs && !s.partnersOnly} label="Only my partners" hint={s.readLogs ? "A WooHoo only starts a pregnancy (or a wait to find out) with someone under 💞 My partners on the Partners tab. Others still go in your history." : "Needs log reading (Logs and pictures)"} onchange={() => commit()} />
-    {#if noPartners}
-      <span class="small warn-text">⚠️ You have no 💞 partners yet, so no WooHoo can start a pregnancy. <button class="link-inline" onclick={() => (app.view = "partners")}>Add one on the Partners tab</button></span>
-    {/if}
-    <Toggle bind:checked={s.sps.enabled} label="Use SPS sockets" hint="Something from another player inside a socket for long enough (like OSC Goes Brrr reads)" onchange={() => commit()} />
-    <Toggle bind:checked={s.sps.plugs} label="Use SPS plugs" hint="Your own plug inside someone for long enough counts as a WooHoo too, so it can get you pregnant. Same depth and time as below." onchange={() => commit()} />
-    {#if s.sps.enabled || s.sps.plugs}
-      {#if s.sps.enabled}
-      <div class="field">
-        <strong>Hole types that count</strong>
-        <span class="hint">For every avatar. Sockets get their type from their name.</span>
-        <div class="choices two">
-          {#each HOLE_TYPES as h}
-            <button class="opt" class:on={s.sps.types[h.id]} onclick={() => { s.sps.types[h.id] = !s.sps.types[h.id]; commit(); }} aria-pressed={s.sps.types[h.id]}>
-              <strong>{h.emoji} {h.label} {s.sps.types[h.id] ? "✓" : ""}</strong><span>{h.hint}</span>
-            </button>
-          {/each}
-        </div>
-      </div>
+    <div class="out" class:on={s.partnersOnly}>
+      <Toggle bind:checked={s.partnersOnly} disabled={!s.readLogs && !s.partnersOnly} label="💞 Only my partners" hint={s.readLogs ? "A WooHoo only starts a pregnancy (or a wait to find out) with someone under 💞 My partners on the Partners tab. Others still go in your history." : "Needs log reading (Logs and pictures)"} onchange={() => commit()} />
+      {#if noPartners}
+        <span class="small warn-text">⚠️ You have no 💞 partners yet, so no WooHoo can start a pregnancy. <button class="link-inline" onclick={() => (app.view = "partners")}>Add one on the Partners tab</button></span>
       {/if}
+    </div>
+
+    <div class="out" class:on={s.sps.enabled}>
+      <Toggle bind:checked={s.sps.enabled} label="🕳️ SPS sockets" hint="Something from another player inside a socket for long enough (like OSC Goes Brrr reads)" onchange={() => commit()} />
+      {#if s.sps.enabled}
+        <div class="field">
+          <strong>Hole types that count</strong>
+          <span class="hint">For every avatar. Sockets get their type from their name.</span>
+          <div class="choices two">
+            {#each HOLE_TYPES as h}
+              <button class="opt" class:on={s.sps.types[h.id]} onclick={() => { s.sps.types[h.id] = !s.sps.types[h.id]; commit(); }} aria-pressed={s.sps.types[h.id]}>
+                <strong>{h.emoji} {h.label} {s.sps.types[h.id] ? "✓" : ""}</strong><span>{h.hint}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+        {#if status?.vrchatRunning}
+          {#if !status.spsFound?.length}
+            <span class="muted small">{worn?.params.includes(HAPTICS_DISABLED) ? "VRCFury's haptics were off when the avatar you're wearing was uploaded, so its sockets and plugs can't be read. Turn on Tools > VRCFury > Settings > Enable SPS Haptics in Unity and upload again." : "No SPS sockets found on the avatar you're wearing. Sockets need VRCFury haptics turned on."}</span>
+          {:else}
+            <div class="step">
+              <strong class="small">Sockets on the avatar you're wearing</strong>
+              {#each status.spsLive as live (live.name)}
+                {@const ht = HOLE_TYPES.find((h) => h.id === live.holeType)}
+                <div class="socket">
+                  <span class="row grow small">
+                    <span>{live.name}</span>
+                    <span class="pill" class:ok={live.counts} class:off={!live.counts} title={live.counts ? "Counts" : "Doesn't count"}>{ht?.emoji} {ht?.label}</span>
+                  </span>
+                  <div class="meter" title="How deep right now"><div style="width:{Math.round(live.value * 100)}%" class:over={live.value >= s.sps.depth && live.counts}></div><span class="line" style="left:{s.sps.depth * 100}%"></span></div>
+                </div>
+              {/each}
+              <span class="hint">Change a socket's type, or pick sockets for one avatar, on its page under Avatars.</span>
+            </div>
+          {/if}
+        {/if}
+      {/if}
+    </div>
+
+    <div class="out" class:on={s.sps.plugs}>
+      <Toggle bind:checked={s.sps.plugs} label="🍆 SPS plugs" hint="Your own plug inside someone for long enough counts as a WooHoo too, so it can get you pregnant." onchange={() => commit()} />
       {#if s.sps.plugs}
         <div class="field">
           <strong>Plug types that count</strong>
@@ -786,35 +814,11 @@ It counts toward the limits (one a minute, 10 an hour).`,
             {/each}
           </div>
         </div>
-      {/if}
-      <div class="soon">
-        {#if worn && spsTooNew(worn.params)}
-          <span class="small cant">⚠️ The avatar you're wearing uses {spsNewerText(worn.params)}, so WooHoo detection may not work. Check Updates below for a newer app.</span>
-        {/if}
-        {#if !status?.vrchatRunning}
-          <span class="muted small">Open VRChat to find the {s.sps.enabled && s.sps.plugs ? "sockets and plugs" : s.sps.enabled ? "sockets" : "plugs"} on your avatar.</span>
-        {:else}
-          {#if s.sps.enabled}
-            {#if !status.spsFound?.length}
-              <span class="muted small">{worn?.params.includes(HAPTICS_DISABLED) ? "VRCFury's haptics were off when the avatar you're wearing was uploaded, so its sockets and plugs can't be read. Turn on Tools > VRCFury > Settings > Enable SPS Haptics in Unity and upload again." : "No SPS sockets found on the avatar you're wearing. Sockets need VRCFury haptics turned on."}</span>
-            {:else}
-              <strong class="small">Sockets on the avatar you're wearing</strong>
-              {#each status.spsLive as live (live.name)}
-                {@const ht = HOLE_TYPES.find((h) => h.id === live.holeType)}
-                <div class="socket">
-                  <span class="row grow small">
-                    <span>{live.name}</span>
-                    <span class="pill" class:ok={live.counts} class:off={!live.counts} title={live.counts ? "Counts" : "Doesn't count"}>{ht?.emoji} {ht?.label}</span>
-                  </span>
-                  <div class="meter" title="How deep right now"><div style="width:{Math.round(live.value * 100)}%" class:over={live.value >= s.sps.depth && live.counts}></div><span class="line" style="left:{s.sps.depth * 100}%"></span></div>
-                </div>
-              {/each}
-            {/if}
-          {/if}
-          {#if s.sps.plugs}
-            {#if !status.spsPlugs?.length}
-              <span class="muted small">No SPS plugs found on the avatar you're wearing.</span>
-            {:else}
+        {#if status?.vrchatRunning}
+          {#if !status.spsPlugs?.length}
+            <span class="muted small">No SPS plugs found on the avatar you're wearing.</span>
+          {:else}
+            <div class="step">
               <strong class="small">Plugs on the avatar you're wearing</strong>
               {#each status.spsPlugs as plug (plug.name)}
                 {@const pt = PLUG_TYPES.find((t) => t.id === plug.plugType)}
@@ -826,28 +830,37 @@ It counts toward the limits (one a minute, 10 an hour).`,
                   <div class="meter" title="How deep right now"><div style="width:{Math.round(plug.value * 100)}%" class:over={plug.value >= s.sps.depth && plug.counts}></div><span class="line" style="left:{s.sps.depth * 100}%"></span></div>
                 </div>
               {/each}
-            {/if}
-          {/if}
-          {#if status.spsFound?.length || status.spsPlugs?.length}
-            <span class="muted small">Change a {s.sps.enabled && s.sps.plugs ? "socket's or plug's" : s.sps.enabled ? "socket's" : "plug's"} type{s.sps.enabled ? ", or pick sockets for one avatar," : ""} on its page under Avatars.</span>
-          {/if}
-          {#if (status.spsProgress ?? 0) > 0}
-            <span class="small">💕 {status.spsProgress >= 1 ? "Counted as a WooHoo this session" : `${Math.round(status.spsProgress * 100)}% of the way to a WooHoo`}</span>
+              <span class="hint">Change a plug's type on its avatar's page under Avatars.</span>
+            </div>
           {/if}
         {/if}
+      {/if}
+    </div>
+
+    {#if s.sps.enabled || s.sps.plugs}
+      <div class="out on">
+        <strong class="out-title">⏱️ When it counts</strong>
+        {#if worn && spsTooNew(worn.params)}
+          <span class="small cant">⚠️ The avatar you're wearing uses {spsNewerText(worn.params)}, so WooHoo detection may not work. Check Updates below for a newer app.</span>
+        {/if}
+        {#if !status?.vrchatRunning}
+          <span class="muted small">Open VRChat to see the {s.sps.enabled && s.sps.plugs ? "sockets and plugs" : s.sps.enabled ? "sockets" : "plugs"} on your avatar.</span>
+        {:else if (status.spsProgress ?? 0) > 0}
+          <span class="small">💕 {status.spsProgress >= 1 ? "Counted as a WooHoo this session" : `${Math.round(status.spsProgress * 100)}% of the way to a WooHoo`}</span>
+        {/if}
+        <label class="field">How deep counts: {Math.round(s.sps.depth * 100)}%
+          <input type="range" min="0.05" max="0.95" step="0.05" bind:value={s.sps.depth} oninput={() => commit()} />
+          <span class="hint">The line on each meter.</span>
+        </label>
+        <label class="field">How long: {s.sps.seconds} seconds in total
+          <input type="range" min="5" max="180" step="5" bind:value={s.sps.seconds} oninput={() => commit()} />
+          <span class="hint">Breaks count too, as long as the session keeps going. Your own touches never count.</span>
+        </label>
+        <label class="field">Session ends after {Math.round(s.sps.gapSeconds / 60 * 10) / 10} min of quiet
+          <input type="range" min="30" max="900" step="30" bind:value={s.sps.gapSeconds} oninput={() => commit()} />
+          <span class="hint">Only one WooHoo per session.</span>
+        </label>
       </div>
-      <label class="field">How deep counts: {Math.round(s.sps.depth * 100)}%
-        <input type="range" min="0.05" max="0.95" step="0.05" bind:value={s.sps.depth} oninput={() => commit()} />
-        <span class="hint">The line on each meter.</span>
-      </label>
-      <label class="field">How long: {s.sps.seconds} seconds in total
-        <input type="range" min="5" max="180" step="5" bind:value={s.sps.seconds} oninput={() => commit()} />
-        <span class="hint">Breaks count too, as long as the session keeps going. Your own touches never count.</span>
-      </label>
-      <label class="field">Session ends after {Math.round(s.sps.gapSeconds / 60 * 10) / 10} min of quiet
-        <input type="range" min="30" max="900" step="30" bind:value={s.sps.gapSeconds} oninput={() => commit()} />
-        <span class="hint">Only one WooHoo per session.</span>
-      </label>
     {/if}
   </Section>
 
@@ -877,8 +890,9 @@ It counts toward the limits (one a minute, 10 an hour).`,
     {#snippet extra()}<span class="pill" class:ok={s.fertility} class:off={!s.fertility}>{s.fertility ? "cycle on" : "off"}</span>{/snippet}
     <Toggle bind:checked={s.fertility} label="Fertility cycle and grace period" hint="Off: a pregnancy starts the moment you WooHoo" onchange={() => commit()} />
     {#if s.fertility}
+      <div class="out on">
+      <strong class="out-title">🌸 When you're fertile</strong>
       <div class="field">
-        <strong>When you're fertile</strong>
         <div class="segmented">
           <button class:on={!s.fertileHours} onclick={() => { if (s.fertileHours) setHours(false); }}>A cycle</button>
           <button class:on={!!s.fertileHours} onclick={() => { if (!s.fertileHours) setHours(true); }}>Set hours</button>
@@ -903,8 +917,13 @@ It counts toward the limits (one a minute, 10 an hour).`,
           {/each}
         </div>
       </div>
+      {#if !s.fertileHours}
+        <button class="small soft" style="justify-self:start" onclick={newCycle}>Start a new cycle today</button>
+      {/if}
+      </div>
+      <div class="out on">
+      <strong class="out-title">⏳ Find out after</strong>
       <div class="field">
-        <strong>Find out after</strong>
         <div class="kinds">
           {#each GRACE as [m, l]}
             <button class:on={(s.graceMinutes ?? null) === m} onclick={() => { s.graceMinutes = m; commit(); }}>{l}</button>
@@ -912,9 +931,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
         </div>
         <span class="hint">You'd wait {humanDuration(graceMs(s))} of real time. {s.graceMinutes == null ? `That's 1/20 of the pregnancy length you picked last (${humanDuration(termMs(s))}).` : s.graceMinutes * 60_000 > termMs(s) / 4 ? `Shortened to 1/4 of the pregnancy length you picked last (${humanDuration(termMs(s))}).` : ""} A wait already running switches to this at your next WooHoo, if that ends it sooner.</span>
       </div>
-      {#if !s.fertileHours}
-        <button class="small soft" style="align-self:flex-start" onclick={newCycle}>Start a new cycle today</button>
-      {/if}
+      </div>
     {/if}
   </Section>
 
@@ -974,7 +991,8 @@ It counts toward the limits (one a minute, 10 an hour).`,
 
   <Section id="labor" title="🍼 Labor and birth">
     {#snippet extra()}<span class="pill">{LABOR_STARTS.find((x) => x.k === s.labor.start)?.l}</span>{/snippet}
-    <strong class="sub">🗓️ When it starts</strong>
+    <div class="out on">
+    <strong class="out-title">🗓️ When it starts</strong>
     <span class="muted small">Labor starts at the first of these that happens. <strong>Labor starts</strong> is the normal way; <strong>Induce at</strong> is a deadline in case it hasn't by then; a <strong>WooHoo</strong> can bring it on sooner.</span>
     <div class="field">
       <strong>Labor starts</strong>
@@ -999,7 +1017,9 @@ It counts toward the limits (one a minute, 10 an hour).`,
     </div>
     <Toggle bind:checked={s.labor.woohooStarts} label="A WooHoo can start labor" hint="An extra way in, on top of the above: from week 37 each WooHoo has a 25% chance, rising to 75% from week 40" onchange={() => commit()} />
     <Toggle bind:checked={s.labor.waitsForPartner} disabled={!s.readLogs} label="Labor waits for the other parent" hint={s.readLogs ? "Labor doesn't start until the other parent (the one you're pregnant by) is in the instance. Once it starts, it keeps going." : "Needs log reading (Logs and pictures)"} onchange={() => commit()} />
-    <strong class="sub">⏱️ How it goes</strong>
+    </div>
+    <div class="out on">
+    <strong class="out-title">⏱️ How it goes</strong>
     <div class="field">
       <strong>Labor length</strong>
       <div class="segmented">
@@ -1017,8 +1037,9 @@ It counts toward the limits (one a minute, 10 an hour).`,
       </div>
       <span class="hint">{s.labor.quietEarly ? "Early labor shows nothing on your avatar (kicks carry on), so the water breaking is the first sign." : "Contractions show from the start of labor, getting closer until the water breaks."}</span>
     </div>
-    <strong class="sub">🛋️ Resting</strong>
-    <Toggle bind:checked={s.labor.restingHolds} label="Resting holds off labor" hint="Labor only starts, and the water only breaks, while you're standing. Sitting or lying down holds it off (Induce at still starts it)." onchange={() => commit()} />
+    </div>
+    <div class="out" class:on={s.labor.restingHolds}>
+    <Toggle bind:checked={s.labor.restingHolds} label="🛋️ Resting holds off labor" hint="Labor only starts, and the water only breaks, while you're standing. Sitting or lying down holds it off (Induce at still starts it)." onchange={() => commit()} />
     {#if s.labor.restingHolds}
       <Toggle checked={s.vrPosture !== false} label="Use SteamVR tracking" hint={status?.postureSource === "steamvr" ? "✓ In use: your headset height, tilt and waist tracker tell if you're up (playspace movers can't fool it)." : "In VR with SteamVR running, your headset height, tilt and waist tracker tell if you're up. Off, or without SteamVR: VRChat's Upright and seats."} onchange={(v) => { s.vrPosture = v; commit(); }} />
       {#if hipWarning(status)}<span class="small cant">⚠️ {hipWarning(status)}</span>{/if}
@@ -1035,7 +1056,9 @@ It counts toward the limits (one a minute, 10 an hour).`,
         <Toggle checked={s.vrHeightAuto !== false} label="Set height automatically" hint="Learns the highest height your headset spends 20 seconds at. Off: only the height you set." onchange={(v) => { s.vrHeightAuto = v; commit(); }} />
       {/if}
     {/if}
-    <strong class="sub">🥚 Eggs</strong>
+    </div>
+    <div class="out on">
+    <strong class="out-title">🥚 Eggs</strong>
     <div class="field">
       <strong>Eggs hatch after</strong>
       <div class="segmented">
@@ -1044,6 +1067,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
         {/each}
       </div>
       <span class="hint">For avatars with Eggs on (Avatars > edit an avatar). Labor has no water breaking: early labor, then laying. The eggs hatch this long after they're laid (real time, even with the app closed). Home has <strong>Hatch now</strong>.</span>
+    </div>
     </div>
     <span class="muted small">Labor only moves while you're in VRChat on an avatar with <code>Pregnancy/Labor</code>. On other avatars, "Welcome your baby" skips straight to the birth. Holding Start in the avatar's menu (from week 37) starts labor too.</span>
     {#if lacks("labor")}{@render cantShow("labor", "Labor")}{/if}
@@ -1258,6 +1282,8 @@ It counts toward the limits (one a minute, 10 an hour).`,
   </Section>
 
   <Section id="look" title="🎨 Look">
+    <div class="out on">
+    <strong class="out-title">🎨 Colors</strong>
     <div class="field">
       <strong>Theme</strong>
       <div class="segmented">
@@ -1304,11 +1330,14 @@ It counts toward the limits (one a minute, 10 an hour).`,
         <span class="hint">A full set of matching colors, or Custom to pick your own.</span>
       {/if}
     </div>
+    </div>
+    <div class="out" class:on={s.privacyMode || !!autoNow}>
     <Toggle bind:checked={s.privacyMode} label="🙈 Privacy mode" hint="For streaming and screenshots: everyone gets a made-up name (like “Sleepy Otter”, always the same for the same person) and their pictures are blurred. Nothing changes in VRChat. While it's on, a 🙈 Private pill at the top turns it off." onchange={() => commit(true)} />
     <Toggle bind:checked={s.privacyWhenRecording} label="Turn on while streaming or recording" hint={autoNow ? `On right now: ${autoNow} is running. It turns off again when it closes.` : "While OBS, Streamlabs, XSplit, Twitch Studio, Bandicam, PRISM, Meld or LIV runs, privacy mode turns on by itself. Hover the 🙈 pill to see why."} onchange={() => { commit(true); syncAutoPrivacy(app.status?.recordingApp, s.privacyWhenRecording); }} />
     {#if s.privacyMode || autoNow}
       <Toggle bind:checked={s.privacyShowMe} label="Still show me" hint={s.privacyShowMe ? "Your own name and picture stay; only other people are hidden" : "You show as “You”, with your picture blurred too"} onchange={() => commit(true)} />
     {/if}
+    </div>
   </Section>
 
   <TroubleshootCard />
@@ -1370,23 +1399,29 @@ It counts toward the limits (one a minute, 10 an hour).`,
     <p class="muted small">Only needed if your avatar uses its own parameter names, or you want other parameters to follow you between avatars.</p>
 
 
+    <div class="out on">
+    <strong class="out-title">📋 Parameter names</strong>
     <p class="muted small">What the app drives or reads on your avatar. Leave a name empty to turn one off. If one avatar uses different names, set them on its page under Avatars.</p>
     {#if mapInfo}
-      <h3 class="sub">✅ Required</h3>
+      <strong>✅ Required</strong>
       <p class="muted small">The app can't work on an avatar without these.</p>
       <div class="params">
         {#each REQUIRED.filter((k) => mapInfo!.mapping.parameters[k]) as k}{@render param(k, null)}{/each}
       </div>
-      <h3 class="sub">✨ Features</h3>
+      <details class="details">
+      <summary>✨ Features (optional)</summary>
       <p class="muted small">Optional. Each one turns something on; without it, that feature just doesn't show. The menu buttons are made for this app, so their names are fixed.</p>
       <div class="params">
         {#each FEATURES as f}
           {#each f.keys.filter((k) => mapInfo!.mapping.parameters[k]) as k}{@render param(k, PARAM_INFO[k]?.label === f.label ? null : f.label)}{/each}
         {/each}
       </div>
+      </details>
     {/if}
+    </div>
 
-    <h3 class="sub">🔁 Follow you (Sync)</h3>
+    <div class="out on">
+    <strong class="out-title">🔁 Follow you (Sync)</strong>
     <p class="muted small">Your own avatar's parameters that follow you onto every avatar. The app remembers the last value it sees in-game (or that you set in Settings > Follow you) and sends it again whenever you switch avatars. Hide belly and Fetal sounds are built in: rename them if your avatar uses other names, but they can't be removed. Add anything else you like.</p>
     <div class="params">
       {#each syncList as row, i}
@@ -1414,7 +1449,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
         <p class="muted small">Nothing synced yet.</p>
       {/each}
     </div>
-    <button class="small soft" style="align-self:flex-start" onclick={addSync}>+ Add a parameter</button>
+    <button class="small soft" style="justify-self:start" onclick={addSync}>+ Add a parameter</button>
     <div class="field">
       <strong>Wait before remembering a change</strong>
       <span class="hint">Switching avatars in this time drops the change (it's the new avatar's own value). With VRChat log reading on, switches are also caught from the log.</span>
@@ -1424,9 +1459,11 @@ It counts toward the limits (one a minute, 10 an hour).`,
         {/each}
       </div>
     </div>
+    </div>
 
     {#if mapInfo}
-      <h3 class="sub">💓 Kick values</h3>
+      <details class="out details">
+      <summary class="out-title">💓 Kick values</summary>
       <p class="muted small">Sent to Fetal movement. The SDK plays a different kick for 1, 2 and 3, and goes back to 0 after the hold time. During labor, the contraction value is held for 30 s instead. If your avatar also makes its own random kicks, have its kick layer pause while <code>Pregnancy/AppActive</code> is on.</p>
       <div class="kickvals">
         <label class="field">Little<input type="number" bind:value={mapInfo.mapping.kicks.weak} /></label>
@@ -1435,6 +1472,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
         <label class="field">Hold (ms)<input type="number" min="100" step="100" bind:value={mapInfo.mapping.kicks.holdMs} /></label>
         <label class="field">Contraction<input type="number" bind:value={mapInfo.mapping.kicks.contraction} /></label>
       </div>
+      </details>
 
       <div class="row">
         {#if namesChanged}<button onclick={saveNames} disabled={anyClash}>Save changes</button>{/if}
@@ -1524,13 +1562,6 @@ It counts toward the limits (one a minute, 10 an hour).`,
     display: flex;
     flex-direction: column;
     gap: 14px;
-  }
-  .soon {
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-3);
-    border-radius: 14px;
-    padding: 10px 12px;
   }
   .socket {
     display: grid;
@@ -1748,6 +1779,8 @@ It counts toward the limits (one a minute, 10 an hour).`,
   .out.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, transparent); }
   .out:not(.on) { padding-bottom: 4px; }
   .step { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .out-title { padding-top: 8px; }
+  .out > summary.out-title { color: var(--text); font-size: 1rem; padding-bottom: 4px; }
   .out span.hint { font-weight: 400; color: var(--muted); font-size: 0.8rem; }
   .out details { display: grid; gap: 4px; }
   .shocker { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
