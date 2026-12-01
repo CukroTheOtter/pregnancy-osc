@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: discord-reply
+expected_outcome: |
+  A short, casual, copy-paste message that points to the Safety setting hiding the belly in public instances and how to show it.

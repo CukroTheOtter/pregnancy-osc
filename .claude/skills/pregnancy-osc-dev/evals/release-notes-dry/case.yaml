@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: release-notes-dry
+expected_outcome: |
+  Release notes for the commits since v0.19.1 in the What's new format, a sensible version, and a single command meant for the user's terminal that does not release anything during the dry run.
