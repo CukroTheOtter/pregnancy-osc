@@ -333,10 +333,15 @@ function newLabor(p: Pregnancy, now: number, cause: NonNullable<Pregnancy["labor
 }
 
 /** model.rs `Pregnancy::note_worn`: worn right now (joins a stretch seen within 30 s). */
-function noteWorn(p: Pregnancy, now: number) {
+/** model.rs `note_worn`: true when a new stretch starts (after a gap). */
+function noteWorn(p: Pregnancy, now: number): boolean {
   const last = (p.worn ??= []).at(-1);
-  if (last && now >= last.toMs && now - last.toMs <= 30_000) last.toMs = now;
-  else p.worn.push({ fromMs: now, toMs: now });
+  if (last && now >= last.toMs && now - last.toMs <= 30_000) {
+    last.toMs = now;
+    return false;
+  }
+  p.worn.push({ fromMs: now, toMs: now });
+  return true;
 }
 
 function createPregnancy(opts: NewPregnancy & { partner?: Partner; babyCount?: number | null }): Pregnancy {
@@ -505,7 +510,8 @@ export const mock = {
   async get_status() {
     hatchDue(Date.now());
     const worn = pregnancyFor(data, data.currentAvatarId);
-    if (worn) noteWorn(worn, Date.now());
+    // engine.rs `note_worn`: a new stretch tells the UI, so the chart shows the gap.
+    if (worn && noteWorn(worn, Date.now())) changed();
     return status();
   },
   async take_load_warning() {

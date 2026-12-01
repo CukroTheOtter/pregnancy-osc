@@ -958,10 +958,15 @@ impl Engine {
         let mut d = self.shared.data.lock().unwrap();
         let Some(id) = d.current_pregnancy_id(self.driver.avatar_id()) else { return };
         let Some(p) = d.pregnancy_mut(&id) else { return };
-        if p.note_worn(now) || self.last_worn_save.elapsed() >= Duration::from_secs(60) {
+        let started = p.note_worn(now);
+        if started || self.last_worn_save.elapsed() >= Duration::from_secs(60) {
             self.last_worn_save = Instant::now();
             drop(d);
             self.shared.mark_dirty();
+        }
+        // A new stretch means a gap before it: the chart only redraws on new data.
+        if started {
+            let _ = self.app.emit("data-changed", ());
         }
     }
 
