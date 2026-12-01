@@ -1090,6 +1090,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
     <div class="out" class:on={h.ogb}>
       <Toggle bind:checked={h.ogb} label="🧸 Toys (OGB)" hint="Through OscGoesBrrr. Nothing to add to your avatar." onchange={(on) => toggleOgb(on)} />
       {#if h.ogb}
+        <span class="small warn">⚠️ At your own risk. The app isn't a safety device and can fail. <button class="link" onclick={() => confirmAsk({ title: "Toy safety ⚠️", text: OGB_WARNING, ok: "OK", cancel: null })}>Read the warning</button></span>
         <span class="small" class:muted={!!status?.ogbPort}>{status?.ogbPort ? `✅ OGB found (port ${status.ogbPort})` : "⏳ OGB isn't running (or isn't using OSCQuery)"}</span>
         <label class="field">Strength: {Math.round(h.ogbStrength * 100)}%
           <input type="range" min="0.1" max="1" step="0.05" bind:value={h.ogbStrength} oninput={() => commit()} />
