@@ -20,7 +20,7 @@ A small, cute desktop app that runs your avatar's pregnancy from outside VRChat:
 That's it for now. More gets added step by step. Built but parked features (x-ray belly, species, Gene Lab, the old scans and journal pages) are in [later/](later/README.md).
 
 - **Stack:** Tauri 2 (Rust) + Svelte 5 + TypeScript
-- **Platforms:** Windows now; Linux and Flatpak ready (not tested on Linux yet)
+- **Platforms:** Windows and Linux (AppImage, .deb; VRChat through Proton). On Linux everything works as on Windows: SteamVR controllers and tracking (native SteamVR), XSOverlay notifications, and shocker keys kept in your keyring (KWallet or GNOME Keyring). Linux is less tested; please report what you find.
 
 The pregnancy is stored as a **start time**, never a current size, so it's right whenever you open the app.
 
@@ -221,4 +221,5 @@ These couldn't be checked without real hardware or software:
 - **Real VRChat logs:** the parser is built from known log lines plus made-up samples. Please send a few real lines (joins, leaves, avatar switches) from Windows and Proton so the fixtures can match reality.
 - **Feel it:** tried on the author's own setup, but not on every controller, toy and shocker. Controller buzzing uses SteamVR Input (an action manifest written to the temp folder); toys go through OGB's own `PregnancyOSC/*` links; shockers use PiShock's HTTP `apioperate` and Serial API and OpenShock's `POST /2/shockers/control`. If yours doesn't work, please open an issue with which device and connection.
 - **SteamVR autostart:** the manifest registration is standard, but where SteamVR stores the "autolaunch" setting isn't documented. There's a manual fallback (see the checklist).
-- **Linux and Flatpak:** not built or run yet. The tray needs libayatana-appindicator, which the Flatpak runtime may not include; without it the app still works (closing the window quits).
+- **Linux:** the AppImage and .deb are built with every release, and the OSC side, SteamVR library and keyring are tested on Ubuntu. Not yet tried with VRChat and a headset on Linux. VRChat's logs are found in Steam's usual folders and in your other Steam libraries; if not, pick the folder in **Settings > VRChat logs**.
+- **Flatpak:** not built or run yet. The tray needs libayatana-appindicator, which the Flatpak runtime may not include; without it the app still works (closing the window quits).

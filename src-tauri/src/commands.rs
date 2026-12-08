@@ -53,9 +53,12 @@ pub fn get_pishock(s: S) -> crate::pishock::AccountView {
 }
 
 /// Saves the shocker's details (only the fields that are set change).
+/// Off the UI thread: saving can wait on the keyring (on Linux, KWallet may ask
+/// for its password).
 #[tauri::command]
-pub fn save_pishock(s: S, update: crate::pishock::AccountUpdate) -> R<()> {
-    s.pishock.save(update)
+pub async fn save_pishock(s: S<'_>, update: crate::pishock::AccountUpdate) -> R<()> {
+    let pi = s.pishock.clone();
+    tauri::async_runtime::spawn_blocking(move || pi.save(update)).await.map_err(|e| e.to_string())?
 }
 
 /// The shockers on the USB hub or the OpenShock account.
@@ -101,19 +104,22 @@ pub async fn test_pishock(s: S<'_>, key: String, op: pregsys_core::haptics::PiOp
 
 /// Adds a shocker to the list (a PiShock share code, a hub id, or an OpenShock id). Returns its key.
 #[tauri::command]
-pub fn add_shocker(s: S, link: pregsys_core::haptics::ShockerLink, target: String, name: String) -> R<String> {
-    s.pishock.add(link, target, name)
+pub async fn add_shocker(s: S<'_>, link: pregsys_core::haptics::ShockerLink, target: String, name: String) -> R<String> {
+    let pi = s.pishock.clone();
+    tauri::async_runtime::spawn_blocking(move || pi.add(link, target, name)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn remove_shocker(s: S, key: String) -> R<()> {
-    s.pishock.remove(&key)
+pub async fn remove_shocker(s: S<'_>, key: String) -> R<()> {
+    let pi = s.pishock.clone();
+    tauri::async_runtime::spawn_blocking(move || pi.remove(&key)).await.map_err(|e| e.to_string())?
 }
 
 /// Renames a shocker and/or changes what it does.
 #[tauri::command]
-pub fn update_shocker(s: S, key: String, name: Option<String>, role: Option<crate::pishock::ShockerRole>) -> R<()> {
-    s.pishock.update(&key, name, role)
+pub async fn update_shocker(s: S<'_>, key: String, name: Option<String>, role: Option<crate::pishock::ShockerRole>) -> R<()> {
+    let pi = s.pishock.clone();
+    tauri::async_runtime::spawn_blocking(move || pi.update(&key, name, role)).await.map_err(|e| e.to_string())?
 }
 
 /// Arms (or disarms) shocks for this run only. Disarming also stops anything running.

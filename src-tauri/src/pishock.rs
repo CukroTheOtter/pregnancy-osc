@@ -4,7 +4,8 @@
 //! The details (PiShock username and API key, OpenShock's token and server,
 //! and the list of shockers with what each one does) live in `shocker.dat` next to the save,
 //! encrypted with Windows' DPAPI (only your Windows account on this PC can
-//! read it), never in the save itself, so backups, exports and Copy details
+//! read it); on Linux they're in the desktop's keyring and `shocker.dat` only
+//! says so. Never in the save itself, so backups, exports and Copy details
 //! never have them. An older plain `pishock.json` is moved into it and
 //! deleted. The UI only ever gets keys back as "saved".
 //!
@@ -643,7 +644,15 @@ impl Usb {
             let mut p = serialport::new(&name, USB_BAUD)
                 .timeout(Duration::from_millis(200))
                 .open()
-                .map_err(|e| format!("Couldn't open the hub on {name}: {e}"))?;
+                .map_err(|e| {
+                    // Linux: serial ports belong to the dialout group (uucp on Arch).
+                    let hint = if cfg!(target_os = "linux") && e.to_string().to_lowercase().contains("permission") {
+                        " Add yourself to the dialout group (uucp on Arch), then log out and back in."
+                    } else {
+                        ""
+                    };
+                    format!("Couldn't open the hub on {name}: {e}.{hint}")
+                })?;
             // Don't hold the hub in reset.
             let _ = p.write_data_terminal_ready(false);
             let _ = p.write_request_to_send(false);
@@ -767,8 +776,56 @@ mod crypt {
     }
 }
 
-/// Elsewhere there's no DPAPI: refuse to save rather than write plain text.
-#[cfg(not(windows))]
+/// Linux: the details live in the desktop's keyring (Secret Service: GNOME
+/// Keyring, KWallet), which only this user can open. `shocker.dat` then only
+/// holds a marker saying so. No keyring running: refuse to save, never plain text.
+#[cfg(target_os = "linux")]
+mod crypt {
+    use secret_service::blocking::SecretService;
+    use secret_service::EncryptionType;
+    use std::collections::HashMap;
+
+    /// What `shocker.dat` holds on Linux.
+    const MARK: &[u8] = b"PregnancyOSC: in the keyring (v1)";
+
+    fn attrs() -> HashMap<&'static str, &'static str> {
+        HashMap::from([("application", "pregnancy-osc"), ("kind", "shocker-details")])
+    }
+
+    fn connect() -> Result<SecretService<'static>, String> {
+        SecretService::connect(EncryptionType::Dh)
+            .map_err(|e| format!("no keyring found (KWallet or GNOME Keyring needs to be running): {e}"))
+    }
+
+    pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+        let ss = connect()?;
+        // A fresh KWallet has no wallet (no default collection) yet: use any
+        // there is, or ask for one (KWallet shows its "new wallet" prompt).
+        let col = ss
+            .get_default_collection()
+            .or_else(|_| ss.get_any_collection())
+            .or_else(|_| ss.create_collection("Default keyring", "default"))
+            .map_err(|e| format!("the keyring has no wallet to use: {e}"))?;
+        col.ensure_unlocked().map_err(|e| format!("the keyring is locked: {e}"))?;
+        col.create_item("Pregnancy OSC shocker details", attrs(), plain, true, "application/json")
+            .map_err(|e| format!("the keyring refused it: {e}"))?;
+        Ok(MARK.to_vec())
+    }
+
+    pub fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, String> {
+        if sealed != MARK {
+            return Err("not saved in the keyring".into());
+        }
+        let ss = connect()?;
+        let found = ss.search_items(attrs()).map_err(|e| e.to_string())?;
+        let item = found.unlocked.into_iter().chain(found.locked).next().ok_or("they're missing from the keyring")?;
+        item.ensure_unlocked().map_err(|e| format!("the keyring is locked: {e}"))?;
+        item.get_secret().map_err(|e| e.to_string())
+    }
+}
+
+/// Elsewhere there's no DPAPI or keyring: refuse to save rather than write plain text.
+#[cfg(not(any(windows, target_os = "linux")))]
 mod crypt {
     pub fn protect(_: &[u8]) -> Result<Vec<u8>, String> {
         Err("saving them encrypted only works on Windows so far".into())
@@ -797,6 +854,19 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn details_are_encrypted_and_come_back() {
+        let plain = br#"{"apikey":"secret-key-123"}"#;
+        let sealed = crypt::protect(plain).unwrap();
+        assert!(!sealed.windows(b"secret-key-123".len()).any(|w| w == b"secret-key-123"), "no plain text on disk");
+        assert_eq!(crypt::unprotect(&sealed).unwrap(), plain);
+        assert!(crypt::unprotect(b"not sealed").is_err());
+    }
+
+    /// Needs a running, unlocked keyring (writes a real item):
+    /// `cargo test -- --ignored keyring`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn details_go_to_the_keyring_and_come_back() {
         let plain = br#"{"apikey":"secret-key-123"}"#;
         let sealed = crypt::protect(plain).unwrap();
         assert!(!sealed.windows(b"secret-key-123".len()).any(|w| w == b"secret-key-123"), "no plain text on disk");

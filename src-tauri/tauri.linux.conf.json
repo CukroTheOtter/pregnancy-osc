@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "openvr/libopenvr_api.so": "libopenvr_api.so",
+      "openvr/LICENSE-openvr.txt": "LICENSE-openvr.txt"
+    }
+  }
+}

@@ -18,6 +18,7 @@
     { emoji: "🍼", title: "Labor won't start, or is paused", steps: ["It needs VRChat open and an avatar with Pregnancy/Labor.", "It waits in public instances by default (Safety).", "Being AFK, Resting holds off labor and Labor waits for the other parent can hold it too."] },
     { emoji: "❔", title: "The other parent is unknown", steps: ["That's normal. VRChat doesn't say who it was, so the app only names someone when there's no doubt. Pick them on the Other parent card."] },
     { emoji: "⏳", title: "The weeks and the wait don't match", steps: ["Only the weeks are scaled to your pregnancy length. Hours, days and dates are always real time."] },
+    { emoji: "🐧", title: "On Linux", steps: ["Logs not found? Pick VRChat's folder in its Proton prefix under Settings > VRChat logs.", "Shocker keys won't save? KWallet or GNOME Keyring needs to be running.", "PiShock USB won't open? Join the dialout group (uucp on Arch), then log in again."] },
   ];
 
   const status = $derived(app.status);

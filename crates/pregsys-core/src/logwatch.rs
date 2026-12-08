@@ -21,17 +21,42 @@ pub fn default_log_dirs() -> Vec<PathBuf> {
     } else if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
         let tail = Path::new("steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat");
-        for steam in [
+        let steams: Vec<PathBuf> = [
             ".steam/steam",
             ".local/share/Steam",
             ".var/app/com.valvesoftware.Steam/.local/share/Steam",
             ".var/app/com.valvesoftware.Steam/data/Steam",
-        ] {
-            out.push(home.join(steam).join(tail));
+        ]
+        .iter()
+        .map(|s| home.join(s))
+        .collect();
+        for steam in &steams {
+            out.push(steam.join(tail));
+        }
+        // VRChat installed in another Steam library (another drive): Proton
+        // keeps its prefix, and so the logs, in that library.
+        for steam in &steams {
+            for file in ["steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"] {
+                if let Ok(text) = std::fs::read_to_string(steam.join(file)) {
+                    out.extend(steam_library_paths(&text).into_iter().map(|lib| lib.join(tail)));
+                }
+            }
         }
     }
-    out.dedup();
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|p| seen.insert(p.clone()));
     out
+}
+
+/// The library folders in Steam's `libraryfolders.vdf` (its `"path"` lines).
+pub fn steam_library_paths(vdf: &str) -> Vec<PathBuf> {
+    vdf.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix("\"path\"")?.trim();
+            let value = rest.strip_prefix('"')?.strip_suffix('"')?;
+            Some(PathBuf::from(value.replace("\\\\", "\\")))
+        })
+        .collect()
 }
 
 /// The first default folder that exists.
@@ -150,6 +175,15 @@ impl LogWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_steam_library_folders() {
+        let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/me/.local/share/Steam\"\n\t\t\"label\"\t\t\"\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/mnt/games/Steam Library\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"438100\"\t\t\"123\"\n\t\t}\n\t}\n}\n";
+        assert_eq!(steam_library_paths(vdf), [PathBuf::from("/home/me/.local/share/Steam"), PathBuf::from("/mnt/games/Steam Library")]);
+        // Windows-style escaped backslashes.
+        assert_eq!(steam_library_paths("\t\"path\"\t\"D:\\\\SteamLibrary\""), [PathBuf::from("D:\\SteamLibrary")]);
+        assert!(steam_library_paths("nothing").is_empty());
+    }
 
     #[test]
     fn avatar_name_from_vrchat_osc_config() {

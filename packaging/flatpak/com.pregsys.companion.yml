@@ -24,6 +24,8 @@ finish-args:
   # Tray icon and notifications
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.Notifications
+  # Shocker keys and tokens go in the desktop's keyring (Secret Service)
+  - --talk-name=org.freedesktop.secrets
   # VRChat logs inside the Steam Proton prefix (read-only)
   - --filesystem=~/.steam/steam/steamapps/compatdata/438100:ro
   - --filesystem=~/.local/share/Steam/steamapps/compatdata/438100:ro

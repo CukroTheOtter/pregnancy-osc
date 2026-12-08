@@ -82,6 +82,8 @@ jobs:
           releaseName: ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
+          # Linux: build, then check the AppImage before it's uploaded (v0.19.2 shipped a broken one).
+          tauriScript: ${{ runner.os == 'Linux' && 'bash scripts/build-checked.sh' || '' }}
 
   summary:
     name: Summary

@@ -16,25 +16,25 @@
 //! A new job: add a field to `Want`, connect what it needs in `api::connect`,
 //! and run it once a tick in `session`.
 //!
-//! Uses Valve's `openvr_api.dll` (shipped next to the app) through its C
-//! function tables, so there's nothing to build. Windows only.
+//! Uses Valve's `openvr_api.dll` / `libopenvr_api.so` (shipped next to the app) through its C
+//! function tables, so there's nothing to build. Windows and Linux.
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn spawn(_app: tauri::AppHandle, _shared: std::sync::Arc<crate::state::Shared>) {}
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod api;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod buzz;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod notices;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod posture;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub use win::spawn;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod win {
     use super::api::{self, Api, EV_QUIT, EV_ROOM_SETUP_COMMITTED, EV_STANDING_ZERO_RESET};
     use super::posture::PostureReader;

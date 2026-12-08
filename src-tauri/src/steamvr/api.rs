@@ -4,7 +4,6 @@
 
 use super::win::Want;
 use tauri::{AppHandle, Manager};
-use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 /// VRApplication_Overlay: overlays, notifications and SteamVR Input.
 const APP_OVERLAY: i32 = 2;
@@ -35,6 +34,7 @@ const SYS_ACK_QUIT: usize = 43;
 const SET_GET_STRING: usize = 8;
 
 /// `VREvent_t` on Windows: 3 u32s, padding, then a 48-byte union.
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct VrEvent {
@@ -43,6 +43,18 @@ pub struct VrEvent {
     age: f32,
     _pad: u32,
     data: [u64; 6],
+}
+
+/// `VREvent_t` on Linux: openvr.h packs its structs to 4 bytes there, so the
+/// union follows the 3 u32s straight away (60 bytes, not 64).
+#[cfg(not(windows))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct VrEvent {
+    pub kind: u32,
+    device: u32,
+    age: f32,
+    data: [u32; 12],
 }
 
 /// `TrackedDevicePose_t`: a 3x4 pose matrix, velocities, result and flags.
@@ -159,20 +171,72 @@ fn c_string(buf: &[u8]) -> String {
     String::from_utf8_lossy(&buf[..end]).to_string()
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+/// Valve's OpenVR library, shipped next to the app.
+#[cfg(windows)]
+const LIB: &str = "openvr_api.dll";
+#[cfg(not(windows))]
+const LIB: &str = "libopenvr_api.so";
+
+/// Loads the library (once; it stays loaded) and returns a lookup for its functions.
+#[cfg(windows)]
+fn load(path: &std::path::Path) -> Result<impl Fn(&[u8]) -> Result<usize, String>, String> {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    let wide: Vec<u16> = path.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+    let lib = unsafe { LoadLibraryW(wide.as_ptr()) };
+    if lib.is_null() {
+        return Err(format!("{LIB} not found at {}", path.display()));
+    }
+    Ok(move |name: &[u8]| unsafe { GetProcAddress(lib, name.as_ptr()) }.map(|f| f as usize).ok_or_else(|| format!("{LIB} is missing a function")))
+}
+
+#[cfg(not(windows))]
+fn load(path: &std::path::Path) -> Result<impl Fn(&[u8]) -> Result<usize, String>, String> {
+    let c = std::ffi::CString::new(path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+    let lib = unsafe { libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+    if lib.is_null() {
+        return Err(format!("{LIB} not found at {}", path.display()));
+    }
+    let lib = lib as usize;
+    Ok(move |name: &[u8]| {
+        let f = unsafe { libc::dlsym(lib as *mut libc::c_void, name.as_ptr() as *const libc::c_char) };
+        if f.is_null() { Err(format!("{LIB} is missing a function")) } else { Ok(f as usize) }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_matches_openvr_h() {
+        // openvr.h: pack(8) on Windows, pack(4) on Linux.
+        let want = if cfg!(windows) { 64 } else { 60 };
+        assert_eq!(std::mem::size_of::<VrEvent>(), want);
+        assert_eq!(std::mem::size_of::<Pose>(), 80);
+    }
+
+    /// Loads the shipped library and asks for SteamVR: without it running,
+    /// it must say no (not crash). `cargo test -- --ignored steamvr_library`.
+    #[test]
+    #[ignore]
+    fn steamvr_library_loads_and_says_no_without_steamvr() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("openvr").join(LIB);
+        let get = load(&path).unwrap();
+        let init: InitFn = unsafe { std::mem::transmute(get(b"VR_InitInternal\0").unwrap()) };
+        let _: ShutdownFn = unsafe { std::mem::transmute(get(b"VR_ShutdownInternal\0").unwrap()) };
+        let _: GetIfaceFn = unsafe { std::mem::transmute(get(b"VR_GetGenericInterface\0").unwrap()) };
+        let mut err = 0;
+        unsafe { init(&mut err, APP_BACKGROUND) };
+        assert_ne!(err, 0, "no SteamVR here, so it should refuse");
+        println!("SteamVR said no as expected (error {err})");
+    }
 }
 
 /// Loads OpenVR and connects (only while SteamVR runs), then sets up each
 /// job that's wanted. The buzz failing doesn't stop the rest.
 pub fn connect(app: &AppHandle, w: Want) -> Result<Api, String> {
     let overlay_app = w.notices || w.buzz;
-    let dll = app.path().resource_dir().map_err(|e| e.to_string())?.join("openvr_api.dll");
-    let lib = unsafe { LoadLibraryW(wide(&dll.to_string_lossy()).as_ptr()) };
-    if lib.is_null() {
-        return Err(format!("openvr_api.dll not found at {}", dll.display()));
-    }
-    let get = |name: &[u8]| unsafe { GetProcAddress(lib, name.as_ptr()) }.ok_or_else(|| "openvr_api.dll is missing a function".to_string());
+    let get = load(&app.path().resource_dir().map_err(|e| e.to_string())?.join(LIB))?;
     let init: InitFn = unsafe { std::mem::transmute(get(b"VR_InitInternal\0")?) };
     let shutdown: ShutdownFn = unsafe { std::mem::transmute(get(b"VR_ShutdownInternal\0")?) };
     let iface: GetIfaceFn = unsafe { std::mem::transmute(get(b"VR_GetGenericInterface\0")?) };

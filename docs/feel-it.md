@@ -106,7 +106,7 @@ Turn on **Shocker (PiShock or OpenShock)**, read the warning, then pick how the 
 | Connection | What you need | Notes |
 |---|---|---|
 | **PiShock** (over the internet) | Your PiShock username and API key (pishock.com, Account), and a share code for each shocker (its Share button) | Whole seconds only, so kicks are 1-second buzzes. The share code's own limits apply on top of the app's. |
-| **PiShock USB** (hub plugged into this PC) | Your PiShock hub plugged in by USB, with V3 firmware | No internet or account. The hub doesn't say whether a command worked, and share-code limits don't apply: only the app's. |
+| **PiShock USB** (hub plugged into this PC) | Your PiShock hub plugged in by USB, with V3 firmware | No internet or account. The hub doesn't say whether a command worked, and share-code limits don't apply: only the app's. On Linux you need to be in the `dialout` group (`uucp` on Arch) to use the port: `sudo usermod -aG dialout $USER`, then log out and back in. |
 | **OpenShock** (over the internet) | An OpenShock API token (openshock.app > Settings > API tokens) | Finds your own shockers and ones shared with you. If you run your own OpenShock server, put its API address in the **Server** box. |
 
 ### Your shockers
@@ -153,4 +153,4 @@ A shock only happens when **all** of these are true:
 
 ### Where your logins go
 
-Your PiShock API key, OpenShock token and shocker list are saved **encrypted on your PC only**, never in the save, backups, exports or Copy details. See [SECURITY.md](../SECURITY.md#your-keys-and-tokens).
+Your PiShock API key, OpenShock token and shocker list are saved **encrypted on your PC only** (on Linux, in your keyring: KWallet or GNOME Keyring must be running), never in the save, backups, exports or Copy details. See [SECURITY.md](../SECURITY.md#your-keys-and-tokens).

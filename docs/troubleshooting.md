@@ -91,6 +91,13 @@ With **Set hours** (Settings > Fertility), the chance is only high inside your h
 
 By default the status is off while your belly is hidden, including when it's hidden by **Safety** in a public instance. Turn off **Hide the status while my belly is hidden** under **Settings > Chatbox** to always show it.
 
+## On Linux
+
+- **The AppImage won't start (v0.19.2 only):** that build was broken. Download the latest release by hand; the app can't update itself from 0.19.2.
+- **VRChat's logs aren't found:** the app looks in Steam's usual folders and your other Steam libraries. If VRChat is somewhere else, pick its folder in **Settings > VRChat logs** (inside the Proton prefix: `steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat`).
+- **Shocker keys won't save:** they go in your keyring, so KWallet (or GNOME Keyring) needs to be running and unlocked. On a fresh KDE install, KWallet asks you to create a wallet the first time.
+- **PiShock USB can't open the hub:** add yourself to the `dialout` group (`uucp` on Arch), then log out and back in.
+
 ## Asking for help
 
 Tap **📋 Details to share** in **Settings > 🩹 Troubleshooting**, then **Copy**, and paste it with your question. **🐛 Report a bug** next to it opens the bug report form on GitHub. You'll see the text before you copy it. It has the name and ID of the avatar you're wearing, but nothing about other people, your worlds or your WooHoos.

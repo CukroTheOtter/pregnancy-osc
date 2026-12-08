@@ -71,6 +71,8 @@ impl Procs {
         // OVR Toolkit counts when its notification API answers (its process
         // name doesn't matter then, and an API that's off doesn't count).
         r.ovr_toolkit = crate::vr_notify::ovr_toolkit_listening();
+        // XSOverlay too when its WebSocket answers (its Linux process name may differ).
+        r.xsoverlay = r.xsoverlay || crate::vr_notify::xsoverlay_listening();
         r
     }
 }
@@ -107,10 +109,20 @@ fn write_json(path: &Path, v: &Value) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+/// What SteamVR should start. In an AppImage that's the AppImage file itself
+/// (`$APPIMAGE`): the running program sits in a temporary mount that's gone
+/// after it closes.
+fn launch_path() -> Result<String, String> {
+    if let Some(image) = std::env::var_os("APPIMAGE").filter(|p| Path::new(p).is_file()) {
+        return Ok(image.to_string_lossy().to_string());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(exe.to_string_lossy().to_string())
+}
+
 /// Writes our `.vrmanifest` next to the app's data.
 fn write_manifest(dir: &Path) -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let exe = exe.to_string_lossy().to_string();
+    let exe = launch_path()?;
     let manifest = json!({
         "source": "builtin",
         "applications": [{
