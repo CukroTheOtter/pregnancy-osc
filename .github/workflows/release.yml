@@ -82,32 +82,8 @@ jobs:
           releaseName: ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-
-      # A broken AppImage that can't start has been seen (a CDN error page
-      # replaced AppRun.wrapped). Fail loudly if the binary inside isn't ELF.
-      - name: Verify Linux AppImage binary is ELF
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          find target/release/bundle/appimage -name '*.AppImage' | while read -r img; do
-            ver="$(basename "$img")"
-            echo "Checking $ver"
-            tmp="$(mktemp -d)"
-            trap 'rm -rf "$tmp"' EXIT
-            "$img" --appimage-extract "$tmp" >/dev/null 2>&1
-            bin="$tmp/squashfs-root/usr/bin/pregsys-companion"
-            if [ ! -f "$bin" ]; then
-              echo "FAIL: $bin not found inside $ver" >&2
-              exit 1
-            fi
-            first="$(head -c 4 "$bin" | od -An -tx1 | tr -d ' ')"
-            if [ "$first" != "7f454c46" ]; then
-              echo "FAIL: $bin in $ver is not an ELF binary" >&2
-              echo "First bytes: $first" >&2
-              exit 1
-            fi
-            echo "OK: $ver"
-          done
+          # Verify the Linux AppImage before this action uploads it.
+          tauriScript: ${{ runner.os == 'Linux' && 'bash scripts/tauri-build-verified.sh' || '' }}
 
   summary:
     name: Summary
