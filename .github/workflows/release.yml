@@ -4,6 +4,8 @@
 #   Tests -> Build (Windows, Linux) -> Summary
 # scripts/release.ps1 makes the tag. Needs the repo secrets
 # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# Actions are pinned to commit SHAs (this job holds the signing key);
+# Dependabot (.github/dependabot.yml) proposes updates to them.
 name: Release
 
 on:
@@ -34,7 +36,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Get the code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The release notes are the tag's message (checkout drops it, so fetch it again).
       - name: Read release notes
@@ -55,16 +57,18 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: lts/*
           cache: npm
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
 
       - name: Restore compiled crates
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ". -> target"
           # Keep compiled crates even if signing fails, so a retry is quick.
@@ -74,7 +78,7 @@ jobs:
         run: npm ci
 
       - name: Build, sign and publish
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

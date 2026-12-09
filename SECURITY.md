@@ -47,3 +47,7 @@ Feel it can keep a PiShock API key and share codes, or an OpenShock API token. H
 To remove them all, close the app and delete `shocker.dat` from its data folder (`%APPDATA%\com.pregsys.companion` on Windows, `~/.config/com.pregsys.companion` on Linux). On Linux, also delete "Pregnancy OSC shocker details" from your keyring (KWalletManager on KDE, Seahorse on GNOME). Removing a shocker in Settings > Feel it removes its share code or id. It's also worth revoking the API key or token on PiShock's or OpenShock's site if you stop using them.
 
 For your safety, the shocker also has limits the app can't go past (strength, length, how often). See [docs/feel-it.md](docs/feel-it.md#shocks-and-their-limits). Report anything that gets past them as a security problem, as above.
+
+## How releases are built
+
+Releases are built, signed and published by GitHub Actions from a version tag (`.github/workflows/release.yml`). The app only installs updates signed with the project's key, which lives in the repo's secrets and nowhere in the code. The actions those workflows use are pinned to exact commits, so a changed action can't slip into a build. Dependabot proposes dependency and action updates every week, and they're checked before they go in.
