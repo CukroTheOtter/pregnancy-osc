@@ -888,8 +888,8 @@ export const mock = {
   async open_feedback_page({ bug }: { bug: boolean }) {
     window.open(`https://github.com/CukroTheOtter/pregnancy-osc/issues/new?template=${bug ? "bug_report" : "feature_request"}.yml`, "_blank");
   },
-  async open_system_page() {
-    window.open("https://jinxxy.com/CukroTheOtt/VRChatPregnancySystem", "_blank");
+  async open_system_page({ page }: { page: string | null }) {
+    window.open(`https://vrc-pregnancy.com/${page ?? ""}`, "_blank");
   },
   async default_log_dirs() {
     return [];

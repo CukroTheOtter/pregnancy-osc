@@ -571,14 +571,21 @@ pub fn open_path(app: AppHandle, path: String) -> R<()> {
     app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// The avatar system that works with the app (Home's "not set up" note).
-const SYSTEM_PAGE: &str = "https://jinxxy.com/CukroTheOtt/VRChatPregnancySystem";
+/// The Pregnancy System's website (what it is, buy it, get the package, support).
+const SYSTEM_SITE: &str = "https://vrc-pregnancy.com/";
+/// Pages of it the app links to: "" (home), "get" (the package for VCC), "social" (links and support).
+const SYSTEM_PAGES: &[&str] = &["", "get", "social"];
 const TROUBLESHOOTING_PAGE: &str = "https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/troubleshooting.md";
 
+/// Opens a page of the Pregnancy System's website (one of `SYSTEM_PAGES`; none: home).
 #[tauri::command]
-pub fn open_system_page(app: AppHandle) -> R<()> {
+pub fn open_system_page(app: AppHandle, page: Option<String>) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
-    app.opener().open_url(SYSTEM_PAGE, None::<&str>).map_err(|e| e.to_string())
+    let page = page.unwrap_or_default();
+    if !SYSTEM_PAGES.contains(&page.as_str()) {
+        return Err("Unknown page.".into());
+    }
+    app.opener().open_url(format!("{SYSTEM_SITE}{page}"), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Settings > Troubleshooting > Copy details: a short report to paste when asking for help.

@@ -21,7 +21,7 @@ If you know it does, try these in order:
 
 1. **Wear the avatar and wait about 30 seconds.** The warning can be from an old saved list. Wearing the avatar makes the app read it again.
 2. **Reset the avatar's OSC config.** In VRChat: Action Menu > Options > OSC > **Reset Config**. Then switch to another avatar and back.
-3. **Check the upload.** In Unity, make sure the Pregnancy System is on the avatar, then upload it again.
+3. **Check the upload.** In Unity, make sure the Pregnancy System is on the avatar, then upload it again. Don't have it yet? It's at [vrc-pregnancy.com](https://vrc-pregnancy.com).
 
 To see what the app has read, open **Avatars > Edit > What this avatar can do**. A ✓ means VRChat listed that parameter, and a – means it didn't.
 
@@ -31,7 +31,7 @@ The **Your avatars** list doesn't mean an avatar has the system. An avatar is al
 
 After an upload, VRChat can keep reporting the avatar's old parameters. Use **Reset Config** as above, then switch avatars and back.
 
-If it's still missing, check that the feature's parameter is on the uploaded avatar. They're all listed in [osc-parameters.md](osc-parameters.md).
+If it's still missing, check that the feature's parameter is on the uploaded avatar. They're all listed in [osc-parameters.md](osc-parameters.md). Some features need a newer Preg Sys: get the newest package at [vrc-pregnancy.com/get](https://vrc-pregnancy.com/get) (Settings shows a **Get the newest Preg Sys** link next to a feature your avatar can't show).
 
 ## The belly isn't changing
 
@@ -100,7 +100,7 @@ By default the status is off while your belly is hidden, including when it's hid
 
 ## Asking for help
 
-Tap **📋 Details to share** in **Settings > 🩹 Troubleshooting**, then **Copy**, and paste it with your question. **🐛 Report a bug** next to it opens the bug report form on GitHub. You'll see the text before you copy it. It has the name and ID of the avatar you're wearing, but nothing about other people, your worlds or your WooHoos.
+Tap **📋 Details to share** in **Settings > 🩹 Troubleshooting**, then **Copy**, and paste it with your question. **🐛 Report a bug** next to it opens the bug report form on GitHub, and **💌 Support** opens [the Preg Sys links page](https://vrc-pregnancy.com/social) with the support email. You'll see the text before you copy it. It has the name and ID of the avatar you're wearing, but nothing about other people, your worlds or your WooHoos.
 
 Screenshots of these help too:
 

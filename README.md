@@ -1,6 +1,10 @@
 # Pregnancy OSC
 
-A small, cute desktop app that runs your avatar's pregnancy from outside VRChat:
+A small, cute desktop app that runs your avatar's pregnancy from outside VRChat. It's the free companion app for the **[VRChat Pregnancy System](https://vrc-pregnancy.com)** (Preg Sys), which your avatar needs: the app drives it and does nothing on its own.
+
+🌐 **[vrc-pregnancy.com](https://vrc-pregnancy.com)**: what Preg Sys is, the demo avatar, where to buy it, [your package for VCC](https://vrc-pregnancy.com/get), and [support](https://vrc-pregnancy.com/social).
+
+What the app does:
 
 1. **Overrides the avatar's own counter.** The app writes the belly size over OSC, so it's in charge while it runs.
 2. **Speed and progress.** See the week, percent and time left. Pick real time, 1 day = 1 week, 1 hour = 1 week or a custom length. Pause, or jump to a week.
@@ -62,7 +66,7 @@ The pregnancy is stored as a **start time**, never a current size, so it's right
 ## Install and run
 
 ### Windows (installer)
-Download the `..._x64-setup.exe` from the newest [release](https://github.com/CukroTheOtter/pregnancy-osc/releases) and run it. It installs for your user only (no admin needed). After that the app updates itself: it checks at start-up, and **Settings > Updates** has an **Update now** button. Want new things early? Turn on **Try the next beta 🧪** there: you get the next [beta](docs/betas.md), and it turns itself off once that beta is out for everyone.
+Download it from [vrc-pregnancy.com/app](https://vrc-pregnancy.com/app), or the `..._x64-setup.exe` from the newest [release](https://github.com/CukroTheOtter/pregnancy-osc/releases), and run it. It installs for your user only (no admin needed). After that the app updates itself: it checks at start-up, and **Settings > Updates** has an **Update now** button. Want new things early? Turn on **Try the next beta 🧪** there: you get the next [beta](docs/betas.md), and it turns itself off once that beta is out for everyone.
 
 ### Build it yourself
 

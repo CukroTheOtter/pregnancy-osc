@@ -644,7 +644,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
 {/snippet}
 
 {#snippet cantShow(what: string, param: string)}
-  <span class="small cant">⚠️ The avatar you're wearing can't show {what} (no {param} parameter). <button class="link-inline" onclick={() => (app.view = "avatars")}>Check it</button></span>
+  <span class="small cant">⚠️ The avatar you're wearing can't show {what} (no {param} parameter). <button class="link-inline" onclick={() => (app.view = "avatars")}>Check it</button> · <button class="link-inline" onclick={() => api.openSystemPage("get").catch(errorToast)}>Get the newest Preg Sys</button></span>
 {/snippet}
 
 <div class="page">

@@ -71,7 +71,8 @@ export const api = {
   resetMapping: () => call<void>("reset_mapping"),
   reloadMapping: () => call<void>("reload_mapping"),
   openPath: (path: string) => call<void>("open_path", { path }),
-  openSystemPage: () => call<void>("open_system_page"),
+  /** The Pregnancy System's website: home, "get" (the package) or "social" (links and support). */
+  openSystemPage: (page?: "get" | "social") => call<void>("open_system_page", { page: page ?? null }),
   /** GitHub's suggestion form, or its bug report form. */
   openFeedbackPage: (bug = false) => call<void>("open_feedback_page", { bug }),
   openTroubleshooting: () => call<void>("open_troubleshooting"),
