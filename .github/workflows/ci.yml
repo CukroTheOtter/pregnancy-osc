@@ -38,6 +38,9 @@ jobs:
       - name: Run UI tests
         run: npm test
 
+      - name: Test the release scripts
+        run: python3 scripts/old-betas.py --test
+
       - name: Build the UI
         run: npm run build
 

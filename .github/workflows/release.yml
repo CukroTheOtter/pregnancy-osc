@@ -1,7 +1,7 @@
 # Tests, builds, signs and publishes a release when a version tag (v1.2.3) is pushed.
 # A beta tag (v1.2.3-beta.1) is published as a pre-release: releases/latest (the
 # normal update) skips it, and only the app's opt-in beta channel finds it.
-#   Tests -> Build (Windows, Linux) -> Summary
+#   Tests -> Build (Windows, Linux) -> Remove old betas -> Summary
 # scripts/release.ps1 makes the tag. Needs the repo secrets
 # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 # Actions are pinned to commit SHAs (this job holds the signing key);
@@ -92,9 +92,33 @@ jobs:
           # Linux: build, then check the AppImage before it's uploaded (v0.19.2 shipped a broken one).
           tauriScript: ${{ runner.os == 'Linux' && 'bash scripts/build-checked.sh' || '' }}
 
+  # Only one beta on GitHub at a time: once this release is out, delete the
+  # releases of older betas (a new beta replaces the last one; the final
+  # release replaces all its betas). Their git tags stay, so numbers aren't reused.
+  old-betas:
+    name: Remove old betas
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Delete older beta releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release list --json tagName,isPrerelease --limit 200 > releases.json
+          python3 scripts/old-betas.py "$TAG" < releases.json > old.txt
+          if [ ! -s old.txt ]; then echo "No old betas."; exit 0; fi
+          while read -r old; do
+            echo "Deleting the release of $old (its tag stays)"
+            gh release delete "$old" --yes
+          done < old.txt
+
   summary:
     name: Summary
-    needs: [tests, build]
+    needs: [tests, build, old-betas]
     if: always()
     runs-on: ubuntu-22.04
     steps:
@@ -102,6 +126,7 @@ jobs:
         env:
           TESTS: ${{ needs.tests.result }}
           BUILD: ${{ needs.build.result }}
+          OLD_BETAS: ${{ needs.old-betas.result }}
           RELEASE: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
         run: |
           icon() { case "$1" in success) echo "✅ Passed";; skipped) echo "⏭️ Skipped";; cancelled) echo "🚫 Cancelled";; *) echo "❌ Failed";; esac; }
@@ -111,6 +136,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Tests | $(icon "$TESTS") |"
             echo "| Build, sign and publish (Windows and Linux) | $(icon "$BUILD") |"
+            echo "| Remove old betas | $(icon "$OLD_BETAS") |"
             if [ "$BUILD" = success ]; then echo; echo "[Open the release]($RELEASE)"; fi
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$TESTS" = success ] && [ "$BUILD" = success ]

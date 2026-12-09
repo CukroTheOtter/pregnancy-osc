@@ -160,6 +160,9 @@ When the user says "release as a beta" (or "beta"), see `docs/betas.md`:
   that asks for feedback.
 - GitHub publishes it as a pre-release. Only people with **Try the next
   beta** on get it, and they see a 🧪 Beta pill in the header.
+- Only one beta stays on GitHub: once the build succeeds, the workflow
+  deletes the older betas' releases (their tags stay). The final release
+  deletes all of its betas. Nothing to do by hand.
 - To end a beta, release the plain version (`-Version 0.20.0`, no `-Beta`).
   Everyone gets it, and the app turns betas off for the testers. Those
   notes cover the whole version, betas included: most people never saw the
