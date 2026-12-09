@@ -43,7 +43,11 @@ if (-not $SkipTests) {
 if (-not $Notes) { $Notes = "Version $Version" }
 Run "Stage" { git add -A }
 Run "Commit" { git commit -q -m "Release v$Version" }
-Run "Tag" { git tag -a "v$Version" -m $Notes }
+# The notes go through a file: Windows PowerShell 5.1 breaks a -m argument that has quotes in it.
+$notesFile = Join-Path ([IO.Path]::GetTempPath()) "pregnancy-osc-tag-$Version.txt"
+[IO.File]::WriteAllText($notesFile, $Notes, (New-Object Text.UTF8Encoding $false))
+Run "Tag" { git tag -a "v$Version" -F $notesFile --cleanup=verbatim }
+Remove-Item $notesFile -ErrorAction SilentlyContinue
 Run "Push" { git push -q origin HEAD "v$Version" }
 Write-Host "`nPushed v$Version. GitHub is building it (about 10-15 min):" -ForegroundColor Green
 Write-Host "  https://github.com/$Repo/actions"

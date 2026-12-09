@@ -22,10 +22,11 @@ named, in this order, without asking again:
 | They say | Do |
 |---|---|
 | commit | Preflight, then commit (below). |
-| build / rebuild / build and install | `build-install.ps1`. It builds the local installer and installs it silently. Don't launch the app. |
+| build / rebuild / build and install | Always local: `build-install.ps1` builds the local installer and installs it silently. Never a GitHub release. Don't launch the app. |
 | give me the build link | The installer path that `build-install.ps1` printed, as a clickable path. |
 | launch / relaunch with no save, test it | `no-save.ps1` (builds the release exe if needed, stops old test copies, starts `--no-save`). |
-| push | Commit if needed, then `git push origin main` in the user's terminal. |
+| commit | A local commit only. |
+| push | Ship it: a release through Release (below), as a beta or a normal release. Ask "beta or release?" in one line if it isn't clear. A plain `git push origin main` only when the user says those words or "push to main". |
 | release / push a release | Release (below). |
 | commit, push, release, build and install | Commit → release (it pushes) → build and install, so the local install carries the new version. |
 
