@@ -127,7 +127,7 @@
         <strong class="title" onclick={tapTitle}>Pregnancy OSC</strong>
         <!-- A beta build (version like 0.20.0-beta.1): click for Settings. -->
         {#if app.version.includes("-beta")}
-          <button class="beta" onclick={() => (app.view = "settings")} title="You're on beta {app.version}. Thanks for testing! Problems or ideas: Settings > Help the app.">
+          <button class="beta-btn" onclick={() => (app.view = "settings")} title="You're on beta {app.version}. Thanks for testing! Problems or ideas: Settings > Help the app.">
             <span class="pill beta">🧪 Beta</span>
           </button>
         {/if}
@@ -252,7 +252,7 @@
     align-items: center;
     gap: 6px;
   }
-  .beta {
+  .beta-btn {
     background: none;
     border: 0;
     padding: 0;
