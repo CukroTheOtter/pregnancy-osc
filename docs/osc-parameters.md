@@ -21,7 +21,7 @@ The short version. Details, sync costs and edge cases are further down.
 | Parameter | Type | Who sets it | What it does |
 |---|---|---|---|
 | `Pregnancy/Stage` | float, synced | App | **The belly size.** 0 = flat, 1 = full term. The app works it out from how far along you are and sends it about once a second. This is the only one your avatar must have. |
-| `Pregnancy/BellyExtra` | float, synced | App | **Extra size on top of full term.** 0 to 1. Used for twins (0.35), triplets (0.6), 4 or more (0.8), and grows to 1 when you go past the due date. In litter mode, the usual litter size gets none; bigger litters reach 0.8 at 8. Drives the SDK's Bigger Belly. |
+| `Pregnancy/BellyExtra` | float, synced | App | **Extra size on top of full term.** 0 to 1, in two parts. Babies: twins 0.3, triplets 0.5, then 0.65, 0.75, 0.85, 0.9 and 0.95 at 8. In litter mode it goes by how many over the usual size: none up to the usual size, then 0.15, 0.3, 0.45, 0.6, 0.7, 0.8, 0.9. Overdue: past the due date it fills the rest up to 1, slowly at first (see [Extra size](#extra-size)). Drives the SDK's Bigger Belly. |
 | `Pregnancy/HideBelly` | bool, synced | Both | **Hides the belly.** You toggle it in-game; the app remembers it and puts it back on every avatar you switch to, so the belly never pops up while a new avatar loads. |
 
 ### App link (local, free)
@@ -87,7 +87,7 @@ What the app drives or reads. Rename them in **Settings > Advanced** (or per ava
 | Name | Type | Synced | Bits | What it does |
 |---|---|---|---|---|
 | `Pregnancy/Stage` | float | yes | 8 | **Belly size**, 0 to 1. Written by the app. **Required.** |
-| `Pregnancy/BellyExtra` | float | yes | 8 | Optional. **Extra size**, 0 to 1, for the SDK's Bigger Belly (adds Belly_Bigger on top, scaled by Stage). Twins 0.35, triplets 0.6, 4+ 0.8 (litter mode: 0 up to the usual size, then up to 0.8 at 8); past the due date it grows to 1. Each part can be turned off under Settings > Bigger belly. |
+| `Pregnancy/BellyExtra` | float | yes | 8 | Optional. **Extra size**, 0 to 1, for the SDK's Bigger Belly (adds Belly_Bigger on top, scaled by Stage). Babies first (twins 0.3 up to 0.95 at 8; litter mode: by how many over the usual size, 0.15 up to 0.9), then past the due date it eases up to 1 (see [Extra size](#extra-size)). Each part can be turned off under Settings > Belly. |
 | `Pregnancy/AppActive` | bool | **no** | 0 | True while the app runs. False on exit. **Required.** |
 | `Pregnancy/AppHeartbeat` | bool | **no** | 0 | Flips every second while the app runs. **Required.** |
 | `Pregnancy/Control/Start` | bool | **no** | 0 | Optional, name fixed (Start, Pause and Stop are made for this app, so they can't be renamed or given per-avatar names). Read. Button in the avatar's Settings > App Controls menu: starts a pregnancy with the saved length. Held for 2 seconds from week 37: starts labor. |
@@ -187,9 +187,51 @@ Each buzz is held at least 400 ms (OGB reads on its own clock). OGB forgets ever
 | A WooHoo (SPS sockets) | With Fertility on, the app starts a **grace period** (holds the belly at 0, sets `waiting`) and reveals the outcome later; with Fertility off, a pregnancy starts right away. The wait is real time: 1/20 of the pregnancy length picked last, or a fixed *Find out after* (Settings > Fertility: 10 min to 1 day, at most 1/4 of that length). A new choice applies from the next WooHoo, and shortens a wait already running then (it never lengthens one). The waiting card stays on the first WooHoo in a wait, so it can't give the result away. The avatar's own fertility trigger is not used. |
 | Chatbox (Settings > Chatbox, off by default) | Shows a message per event (started, paused, resumed, stopped, born, WooHoo, not pregnant, achievement) with `/chatbox/input`, at most one every 2 s, then clears it after "Show each message for" (default 8 s). Optional status line ("Always show pregnancy status", with or without the partner) is re-sent every 4 s while pregnant, and comes back after each event message. |
 | Exit (or VRChat closes, or tracking paused) | Sends the final belly value, then Active false. The avatar's clock carries on from there. |
-| Past the due date | `stage` stays at 1. `bellyExtra` grows to 1 over `overdue.maxOverdueFraction` of the term (default 5%, about 2 weeks at 9 months), then stops. |
+| Past the due date | `stage` stays at 1. `bellyExtra` eases from the babies part up to 1 over `overdue.maxOverdueFraction` of the term (default 15%, about 6 weeks at 9 months), then stops. See [Extra size](#extra-size). |
 | Labor | See below. Kicks stop; `fetalMovement` sends contractions instead. |
 | Birth | The belly (and extra size) goes down to 0 over about 10 s, with `labor` = 4, then the belly is left alone. |
+
+### Extra size
+
+`Pregnancy/BellyExtra` tells the SDK's Bigger Belly how far to blend towards the bigger belly. On the avatar it's scaled by Stage, so `Belly_Bigger` = Extra size × Stage: a twin belly is only a little bigger early on and fully bigger at term.
+
+**Extra size = babies part + overdue part.**
+
+#### Babies part (set at conception)
+
+One baby at a time (litters off):
+
+| Babies | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Babies part | 0 | 0.30 | 0.50 | 0.65 | 0.75 | 0.85 | 0.90 | 0.95 |
+
+Litters, by how many over the usual litter size (the usual size or fewer is the avatar's normal belly):
+
+| Over usual | 0 or fewer | +1 | +2 | +3 | +4 | +5 | +6 | +7 |
+|---|---|---|---|---|---|---|---|---|
+| Babies part | 0 | 0.15 | 0.30 | 0.45 | 0.60 | 0.70 | 0.80 | 0.90 |
+
+Settings > Belly > **Bigger for twins and more** off: the babies part is 0.
+
+#### Overdue part
+
+Past the due date it fills the room that's left, easing in and out (smoothstep) over `overdue.maxOverdueFraction` of the term (default 0.15, about 6 weeks at 9 months):
+
+`overdue part = (1 − babies part) × ease(time past due ÷ 6 weeks)`
+
+| Past due | +0 | +1 wk | +2 wk | +3 wk | +4 wk | +6 wk |
+|---|---|---|---|---|---|---|
+| Room filled | 0% | 7% | 26% | 50% | 74% | 100% |
+
+It starts from no speed at the due date, so there's no jump. Bigger bellies grow less overdue, because they have less room left. Settings > Belly > **Keep growing when overdue** off: the overdue part is 0.
+
+| Extra size | Week 40 | Week 42 | Week 43 |
+|---|---|---|---|
+| One baby | 0 | 0.26 | 0.50 |
+| Twins | 0.30 | 0.48 | 0.65 |
+| Quads | 0.65 | 0.74 | 0.83 |
+
+**Too big for your avatar?** Turn down `Belly_Bigger` in the Bigger Belly clip (or sculpt a smaller `Belly_Bigger`): the app only sends how far to blend, and the avatar decides how big that is. Mapping files from before v8 that still had the old 0.05 (about 2 weeks) move to 0.15.
 
 ### Labor and birth
 

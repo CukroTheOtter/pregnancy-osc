@@ -50,7 +50,8 @@ pub struct Heartbeat {
 #[serde(rename_all = "camelCase")]
 pub struct OverdueCfg {
     /// How far past the due date (as a fraction of the full term) the
-    /// overdue belly keeps growing before it stops at its maximum.
+    /// overdue belly keeps growing, easing in and out, before it stops at its
+    /// maximum. 0.15: about 6 weeks at 9 months.
     pub max_overdue_fraction: f64,
 }
 
@@ -117,7 +118,7 @@ impl KickValues {
 }
 
 /// Current version of the parameter file layout.
-pub const MAPPING_VERSION: u32 = 7;
+pub const MAPPING_VERSION: u32 = 8;
 
 /// The app's own menu buttons: made for this app by the SDK, so their names
 /// are fixed (no renaming, no per-avatar names).
@@ -273,6 +274,10 @@ impl Mapping {
         for key in ["hideBelly", "fetalSounds", "progressionSpeed", "eggMode", "species", "revealPulse", "kick", "overdue"] {
             self.parameters.remove(key);
         }
+        // v7 -> v8: overdue grows over 15% of the term (eased), not 5%. A value the user changed is kept.
+        if self.version < 8 && self.overdue.max_overdue_fraction == 0.05 {
+            self.overdue.max_overdue_fraction = defaults.overdue.max_overdue_fraction;
+        }
         // v6 -> v7: labor (`labor`, added by fill_missing) and the contraction code (defaults to 4).
         // v4 -> v5: the SDK's kick layer plays kick codes 1 / 2 / 3. Values the user changed are kept.
         if (self.kicks.weak, self.kicks.strong, self.kicks.extreme) == (25, 60, 90) {
@@ -391,6 +396,20 @@ mod tests {
     }
 
     #[test]
+    fn overdue_grows_slower_after_v8() {
+        let file = |v: u32, f: f64| {
+            format!(
+                r#"{{"version":{v},"sendIntervalMs":1000,"minStageChange":0.004,
+                "heartbeat":{{"intervalMs":1000,"timeoutMs":5000}},"overdue":{{"maxOverdueFraction":{f}}},
+                "parameters":{{"stage":{{"name":"Pregnancy/Stage","type":"float","synced":true}}}}}}"#
+            )
+        };
+        assert_eq!(Mapping::from_json(&file(7, 0.05)).unwrap().overdue.max_overdue_fraction, 0.15, "the old default moves");
+        assert_eq!(Mapping::from_json(&file(7, 0.1)).unwrap().overdue.max_overdue_fraction, 0.1, "the user's own value stays");
+        assert_eq!(Mapping::from_json(&file(8, 0.05)).unwrap().overdue.max_overdue_fraction, 0.05, "set after v8: kept");
+    }
+
+    #[test]
     fn bit_budget() {
         let m = Mapping::default();
         // stage 8
@@ -435,7 +454,7 @@ mod tests {
     #[test]
     fn v2_active_becomes_app_active() {
         let json = DEFAULT_MAPPING_JSON
-            .replace(r#""version": 7"#, r#""version": 2"#)
+            .replace(r#""version": 8"#, r#""version": 2"#)
             .replace(r#""name": "Pregnancy/AppActive""#, r#""name": "Pregnancy/Active""#)
             .replace(r#""name": "Pregnancy/AppHeartbeat""#, r#""name": "Pregnancy/Heartbeat""#);
         let m = Mapping::from_json(&json).unwrap();
@@ -447,7 +466,7 @@ mod tests {
     #[test]
     fn old_kick_values_become_codes() {
         let old = DEFAULT_MAPPING_JSON
-            .replace(r#""version": 7"#, r#""version": 4"#)
+            .replace(r#""version": 8"#, r#""version": 4"#)
             .replace(r#""weak": 1"#, r#""weak": 25"#)
             .replace(r#""strong": 2"#, r#""strong": 60"#)
             .replace(r#""extreme": 3"#, r#""extreme": 90"#);
@@ -459,7 +478,7 @@ mod tests {
 
     #[test]
     fn overdue_becomes_extra_size() {
-        let old = DEFAULT_MAPPING_JSON.replace(r#""version": 7"#, r#""version": 5"#).replace(
+        let old = DEFAULT_MAPPING_JSON.replace(r#""version": 8"#, r#""version": 5"#).replace(
             r#""bellyExtra": {"#,
             r#""overdue": {"name": "Pregnancy/Overdue", "type": "bool", "synced": true}, "bellyExtra": {"#,
         );

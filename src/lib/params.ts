@@ -4,7 +4,7 @@ import type { AvatarProfile, Mapping, SyncRole } from "./types";
 
 export const PARAM_INFO: Record<string, { label: string; text: string }> = {
   stage: { label: "Belly size", text: "0 to 1. The app writes this." },
-  bellyExtra: { label: "Extra size", text: "0 to 1. Bigger for twins and more, and when overdue. For the SDK's Bigger Belly." },
+  bellyExtra: { label: "Extra size", text: "0 to 1. Bigger for twins and more, then growing past the due date. For the SDK's Bigger Belly." },
   appActive: { label: "App is running", text: "True while the app runs, so the avatar can pause its own counter." },
   appHeartbeat: { label: "Heartbeat", text: "Flips every second. If it stops, the app has closed." },
   fertileLevel: { label: "Fertile level", text: "0 low, 1 medium, 2 high, 3 peak." },

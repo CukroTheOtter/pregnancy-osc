@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "comment": "App parameters: rename them to match your avatar, or set a name to \"\" to turn one off. Sync: parameters the app remembers and re-sends on every avatar. See docs/osc-parameters.md.",
   "sendIntervalMs": 1000,
   "minStageChange": 0.004,
@@ -8,7 +8,7 @@
     "timeoutMs": 5000
   },
   "overdue": {
-    "maxOverdueFraction": 0.05
+    "maxOverdueFraction": 0.15
   },
   "parameters": {
     "stage": {

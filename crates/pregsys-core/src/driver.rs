@@ -1276,7 +1276,7 @@ mod tests {
         let mut data = data_pregnant();
         assert_eq!(extra(&d.tick(T0 + 140 * DAY_MS, &data)), Some(ParamValue::Float(0.0)));
         data.pregnancies[0].baby_count = 2;
-        assert_eq!(extra(&d.tick(T0 + 141 * DAY_MS, &data)), Some(ParamValue::Float(0.35)));
+        assert_eq!(extra(&d.tick(T0 + 141 * DAY_MS, &data)), Some(ParamValue::Float(0.30)));
         // Long past the due date: full extra size.
         assert_eq!(extra(&d.tick(T0 + 400 * DAY_MS, &data)), Some(ParamValue::Float(1.0)));
         data.settings.bigger_for_multiples = false;
