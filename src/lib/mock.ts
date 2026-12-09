@@ -897,9 +897,10 @@ export const mock = {
   async app_version() {
     return "0.1.0";
   },
-  // Pretend there's always a newer version so the Updates card can be previewed.
-  async check_update() {
-    return { version: "0.2.0", notes: "Browser preview: a pretend update." };
+  // Pretend there's always a newer version so the Updates card can be previewed
+  // (and no beta: betas turn themselves off, as when none is newer than the release).
+  async check_update({ beta }: { beta: boolean }) {
+    return { update: { version: "0.2.0", notes: "Browser preview: a pretend update.", beta: false }, betaOver: beta };
   },
   async install_update() {},
   async release_notes({ version }: { version: string }) {

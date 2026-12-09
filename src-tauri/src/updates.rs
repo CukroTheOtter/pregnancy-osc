@@ -17,6 +17,18 @@ pub struct Pending(Mutex<Option<Update>>);
 pub struct UpdateInfo {
     version: String,
     notes: Option<String>,
+    /// A beta (a pre-release on GitHub).
+    beta: bool,
+}
+
+/// An update check. `beta_over`: betas were asked for but there's no beta newer
+/// than the latest release (none yet, or it came out as a release), so the UI
+/// turns the beta channel off: each beta is opt-in.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheck {
+    update: Option<UpdateInfo>,
+    beta_over: bool,
 }
 
 #[tauri::command]
@@ -24,17 +36,80 @@ pub fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// Checks the latest release, or with `beta` the newest beta when it's newer
+/// than the latest release (each release's signed `latest.json`).
 #[tauri::command]
-pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result<Option<UpdateInfo>, String> {
-    let update = app
-        .updater()
+pub async fn check_update(app: AppHandle, pending: State<'_, Pending>, beta: bool) -> Result<UpdateCheck, String> {
+    let mut builder = app.updater_builder();
+    let mut beta_over = false;
+    if beta {
+        match newest_beta().await? {
+            Some(tag) => {
+                let url = format!("{RELEASES}/download/{tag}/latest.json").parse().map_err(|e| format!("{e}"))?;
+                builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+            }
+            None => beta_over = true,
+        }
+    }
+    let update = builder
+        .build()
         .map_err(|e| e.to_string())?
         .check()
         .await
         .map_err(|e| format!("Could not check for updates: {e}"))?;
-    let info = update.as_ref().map(|u| UpdateInfo { version: u.version.clone(), notes: u.body.clone() });
+    let info = update.as_ref().map(|u| UpdateInfo {
+        version: u.version.clone(),
+        notes: u.body.clone(),
+        beta: semver::Version::parse(&u.version).is_ok_and(|v| !v.pre.is_empty()),
+    });
     *pending.0.lock().unwrap() = update;
-    Ok(info)
+    Ok(UpdateCheck { update: info, beta_over })
+}
+
+/// The tag of the newest beta on GitHub, if it's newer than the newest release.
+async fn newest_beta() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut res = agent()
+            .get(format!("{RELEASE_LIST}?per_page=30"))
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| format!("Could not check for betas: {e}"))?;
+        let text = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let list: Vec<(String, bool)> = json
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|r| !r["draft"].as_bool().unwrap_or(true))
+                    .filter_map(|r| Some((r["tag_name"].as_str()?.to_string(), r["prerelease"].as_bool()?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(pick_beta(&list))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// From (tag, pre-release) pairs: the newest beta's tag, if it's newer than every
+/// release. Tags that aren't `v` + a version are skipped.
+fn pick_beta(list: &[(String, bool)]) -> Option<String> {
+    let ver = |tag: &str| tag.strip_prefix('v').and_then(|v| semver::Version::parse(v).ok());
+    let newest = |pre: bool| list.iter().filter(|(_, p)| *p == pre).filter_map(|(t, _)| Some((ver(t)?, t))).max_by(|a, b| a.0.cmp(&b.0));
+    let (beta, tag) = newest(true)?;
+    match newest(false) {
+        Some((release, _)) if release >= beta => None,
+        _ if !plain(tag) => None,
+        _ => Some(tag.clone()),
+    }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(10)))
+        .user_agent(concat!("PregnancyOSC/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
 }
 
 #[tauri::command]
@@ -64,6 +139,7 @@ pub async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Resu
 const REPO: &str = "https://github.com/CukroTheOtter/pregnancy-osc";
 const RELEASES: &str = "https://github.com/CukroTheOtter/pregnancy-osc/releases";
 const RELEASE_API: &str = "https://api.github.com/repos/CukroTheOtter/pregnancy-osc/releases/tags/v";
+const RELEASE_LIST: &str = "https://api.github.com/repos/CukroTheOtter/pregnancy-osc/releases";
 
 /// Only plain versions like 0.18.0 go into a URL.
 fn plain(version: &str) -> bool {
@@ -78,12 +154,7 @@ pub async fn release_notes(version: String) -> Result<Option<String>, String> {
         return Ok(None);
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(10)))
-            .user_agent(concat!("PregnancyOSC/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
-        let mut res = match agent.get(format!("{RELEASE_API}{version}")).header("Accept", "application/vnd.github+json").call() {
+        let mut res = match agent().get(format!("{RELEASE_API}{version}")).header("Accept", "application/vnd.github+json").call() {
             Ok(r) => r,
             Err(ureq::Error::StatusCode(404)) => return Ok(None),
             Err(e) => return Err(format!("Could not get the notes: {e}")),
@@ -151,5 +222,21 @@ mod tests {
         assert!(!project_link("https://github.com/CukroTheOtter/pregnancy-osc-evil/x"));
         assert!(!project_link("https://example.com/"));
         assert!(!project_link("https://github.com/CukroTheOtter/pregnancy-osc/x y"));
+    }
+
+    fn tags(list: &[(&str, bool)]) -> Vec<(String, bool)> {
+        list.iter().map(|(t, p)| (t.to_string(), *p)).collect()
+    }
+
+    #[test]
+    fn a_beta_only_while_it_is_newer_than_the_release() {
+        // A beta newer than the release: offered.
+        assert_eq!(pick_beta(&tags(&[("v0.19.3", false), ("v0.20.0-beta.2", true), ("v0.20.0-beta.1", true)])), Some("v0.20.0-beta.2".into()));
+        // That beta came out as a release: over.
+        assert_eq!(pick_beta(&tags(&[("v0.20.0", false), ("v0.20.0-beta.2", true)])), None);
+        // No beta at all: over.
+        assert_eq!(pick_beta(&tags(&[("v0.19.3", false)])), None);
+        // Odd tags are skipped.
+        assert_eq!(pick_beta(&tags(&[("v0.19.3", false), ("nightly", true), ("v0.21.0-beta.1 x", true)])), None);
     }
 }

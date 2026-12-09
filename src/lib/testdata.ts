@@ -89,6 +89,7 @@ export function defaultSettings(): Settings {
     feedbackAskedMs: null,
     feedbackNever: false,
     seenVersion: null,
+    betaUpdates: false,
   };
 }
 

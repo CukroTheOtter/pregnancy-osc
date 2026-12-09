@@ -100,7 +100,7 @@ export const api = {
   defaultLogDirs: () => call<string[]>("default_log_dirs"),
   quitApp: () => call<void>("quit_app"),
   appVersion: () => call<string>("app_version"),
-  checkUpdate: () => call<import("./types").UpdateInfo | null>("check_update"),
+  checkUpdate: (beta: boolean) => call<import("./types").UpdateCheck>("check_update", { beta }),
   /** Downloads and installs; the app closes and opens again. */
   installUpdate: () => call<void>("install_update"),
   /** A version's release notes from GitHub (null: no release for it). */

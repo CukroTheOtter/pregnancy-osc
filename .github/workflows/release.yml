@@ -1,4 +1,6 @@
 # Tests, builds, signs and publishes a release when a version tag (v1.2.3) is pushed.
+# A beta tag (v1.2.3-beta.1) is published as a pre-release: releases/latest (the
+# normal update) skips it, and only the app's opt-in beta channel finds it.
 #   Tests -> Build (Windows, Linux) -> Summary
 # scripts/release.ps1 makes the tag. Needs the repo secrets
 # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
@@ -82,6 +84,7 @@ jobs:
           releaseName: ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           # Linux: build, then check the AppImage before it's uploaded (v0.19.2 shipped a broken one).
           tauriScript: ${{ runner.os == 'Linux' && 'bash scripts/build-checked.sh' || '' }}
 

@@ -1,7 +1,7 @@
 // Global UI state (Svelte 5 runes).
 
 import { api, listen } from "./api";
-import type { AppData, Pregnancy, PendingConception, Problem, Settings, Status, UpdateInfo } from "./types";
+import type { AppData, Pregnancy, PendingConception, Problem, Settings, Status, UpdateCheck, UpdateInfo } from "./types";
 import { ownerAvatar, pendingFor, pregnancyAvatar, pregnancyFor } from "./scope";
 import { whatsNewDue } from "./notes";
 import { ACHIEVEMENTS } from "./achievements";
@@ -220,7 +220,7 @@ export async function init() {
   app.version = await api.appVersion().catch(() => "");
   whatsNewOnce();
   // Quietly: being offline at start-up isn't worth a toast.
-  checkForUpdate().then((u) => u && toast("An update is ready ✨", `Version ${u.version} is out. Get it in Settings → Updates.`, "info", 10000)).catch(() => {});
+  checkForUpdate().then(({ update: u }) => u && toast(u.beta ? "A beta is ready 🧪" : "An update is ready ✨", `Version ${u.version} is out. Get it in Settings → Updates.`, "info", 10000)).catch(() => {});
 }
 
 // Feedback popup: first a week after you started using the app, then every 3 months
@@ -304,8 +304,14 @@ export function showWhatsNew(version: string) {
     .catch(() => app.whatsNew?.version === version && (app.whatsNew = { version, notes: null, failed: true }));
 }
 
-/** Asks GitHub for a newer version. Throws if it can't check. */
-export async function checkForUpdate(): Promise<UpdateInfo | null> {
-  app.update = await api.checkUpdate();
-  return app.update;
+/**
+ * Asks GitHub for a newer version (with betas on: the newest beta). Throws if
+ * it can't check. With no beta newer than the latest release, betas turn off
+ * by themselves (`betaOver`), so each beta is opt-in.
+ */
+export async function checkForUpdate(): Promise<UpdateCheck> {
+  const res = await api.checkUpdate(!!app.data?.settings.betaUpdates);
+  if (res.betaOver && app.data?.settings.betaUpdates) await saveSetting({ betaUpdates: false });
+  app.update = res.update;
+  return res;
 }

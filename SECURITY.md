@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release gets fixes. The app updates itself (Settings > Updates), so please update before reporting.
+Only the latest release gets fixes (and the current [beta](docs/betas.md), if there is one). The app updates itself (Settings > Updates), so please update before reporting.
 
 ## Reporting a problem
 
@@ -22,7 +22,7 @@ So you know what's in scope:
 - **SteamVR's tracking** (headset and waist tracker), read-only, only for "Resting holds off labor" with "Use SteamVR tracking" on. **SteamVR notifications**, only if that's on (as the fallback under Settings > Notifications > In VR).
 - **XSOverlay and OVR Toolkit** notification APIs (XSOverlay's WebSocket on port 42070, or its older UDP port 42069), on your own computer only (127.0.0.1), only if those are on under Settings > Notifications > In VR.
 - **vrchat.com**, only if "Show VRChat profile pictures" is on, to load public profile and avatar pictures.
-- **GitHub releases**, to check for updates. Updates are signed and the app refuses unsigned ones.
+- **GitHub releases**, to check for updates. Updates are signed and the app refuses unsigned ones. With **Try the next beta** on, it also lists the releases on GitHub's API to find the newest beta (a pre-release), signed the same way.
 - **GitHub's API**, to read the release notes for the What's new pop-up.
 - **OscGoesBrrr (OGB)**, on your own computer only (127.0.0.1), only if Settings > Feel it > Toys (OGB) is on. The app finds it over OSCQuery and sends it `PregnancyOSC/*` values.
 - **A PiShock or OpenShock**, only if Settings > Feel it > Shocker is on:

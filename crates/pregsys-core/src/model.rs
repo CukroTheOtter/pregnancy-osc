@@ -349,6 +349,9 @@ pub struct Settings {
     pub feedback_never: bool,
     /// The app version whose What's new pop-up was shown (it shows once after each update).
     pub seen_version: Option<String>,
+    /// Get the next beta (Settings > Updates). Turns itself off when there's no
+    /// beta newer than the latest release, so each beta is opt-in.
+    pub beta_updates: bool,
 }
 
 impl Default for Settings {
@@ -418,6 +421,7 @@ impl Default for Settings {
             feedback_asked_ms: None,
             feedback_never: false,
             seen_version: None,
+            beta_updates: false,
         }
     }
 }

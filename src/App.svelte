@@ -122,8 +122,16 @@
   <header class="top">
     <img src="/icon.svg" alt="" width="30" height="30" />
     <div class="titles">
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <strong class="title" onclick={tapTitle}>Pregnancy OSC</strong>
+      <span class="title-row">
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+        <strong class="title" onclick={tapTitle}>Pregnancy OSC</strong>
+        <!-- A beta build (version like 0.20.0-beta.1): click for Settings. -->
+        {#if app.version.includes("-beta")}
+          <button class="beta" onclick={() => (app.view = "settings")} title="You're on beta {app.version}. Thanks for testing! Problems or ideas: Settings > Help the app.">
+            <span class="pill beta">🧪 Beta</span>
+          </button>
+        {/if}
+      </span>
       {#if wearing}
         <button class="wearing" onclick={() => (app.view = "avatars")} title="Your avatars">
           {#if app.data?.settings.showPictures && app.data.currentAvatarId}<AvatarPic id={app.data.currentAvatarId} size={16} />{:else}👗{/if}
@@ -238,6 +246,23 @@
   }
   .link {
     position: relative;
+  }
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .beta {
+    background: none;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+    cursor: pointer;
+    font: inherit;
+  }
+  .pill.beta {
+    background: color-mix(in srgb, var(--accent-2) 24%, var(--bg-2));
+    color: var(--accent-2);
   }
   .privacy {
     background: none;

@@ -299,11 +299,23 @@ It counts toward the limits (one a minute, 10 an hour).`,
   async function checkNow() {
     updating = "checking";
     try {
-      if (!(await checkForUpdate())) toast("You're up to date 💕", `Version ${app.version} is the newest.`, "success");
+      const { update, betaOver } = await checkForUpdate();
+      if (betaOver) s.betaUpdates = false;
+      if (betaOver) toast("No beta right now", "Betas are off again. Turn them on when the next one is out.", "info");
+      else if (!update) toast("You're up to date 💕", `Version ${app.version} is the newest.`, "success");
     } catch (e) {
       errorToast(e);
     }
     updating = "";
+  }
+  // Betas: turning them on looks for one right away (and turns off again if there's none).
+  async function betasChanged() {
+    app.update = null;
+    commit(true);
+    if (s.betaUpdates) {
+      await new Promise((r) => setTimeout(r, 300));
+      await checkNow();
+    }
   }
   async function installNow() {
     const u = app.update;
@@ -1347,7 +1359,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
     {#snippet extra()}{#if app.update}<span class="pill">New!</span>{/if}{/snippet}
     <span class="muted small">You have version {app.version || "?"}.</span>
     {#if app.update}
-      <strong class="small">Version {app.update.version} is ready!</strong>
+      <strong class="small">{app.update.beta ? "Beta" : "Version"} {app.update.version} is ready!</strong>
       {#if app.update.notes}<p class="muted small notes">{app.update.notes}</p>{/if}
       <div class="row">
         <button class="small" disabled={!!updating} onclick={installNow}>{updating === "installing" ? "Updating…" : "Update now"}</button>
@@ -1357,6 +1369,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
         <button class="soft small" disabled={!!updating} onclick={checkNow}>{updating === "checking" ? "Checking…" : "Check for updates"}</button>
       </div>
     {/if}
+    <Toggle bind:checked={s.betaUpdates} disabled={!!updating} label="Try the next beta 🧪" hint="Get the next update early, while it's still being tested. Only for that one beta: once it comes out as a normal update (or if there's no beta right now), this turns off again." onchange={betasChanged} />
     {#if app.version}
       <div class="row">
         <button class="soft small" onclick={() => showWhatsNew(app.version)}>What's new in {app.version}</button>

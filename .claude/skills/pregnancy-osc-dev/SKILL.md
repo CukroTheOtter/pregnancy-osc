@@ -148,6 +148,25 @@ signed in to push (`run_in_terminal`), and it takes one plain line, so:
    with the link `https://github.com/CukroTheOtter/pregnancy-osc/actions`.
    If it failed, quote the error.
 
+### Beta
+
+When the user says "release as a beta" (or "beta"), see `docs/betas.md`:
+
+- Leave `-Version` out and add `-Beta`. The script picks the next number:
+  `0.20.0-beta.1` after `0.19.x`, then `-beta.2`, ... Use `-Beta -Version
+  0.21.0` to start a beta for a different version. Dry run: add `-CheckOnly`.
+- The title line must say "Beta" (the script checks), e.g.
+  `Beta 0.20.0: a smoother bigger belly`. The bullets are as usual, plus one
+  that asks for feedback.
+- GitHub publishes it as a pre-release. Only people with **Try the next
+  beta** on get it, and they see a 🧪 Beta pill in the header.
+- To end a beta, release the plain version (`-Version 0.20.0`, no `-Beta`).
+  Everyone gets it, and the app turns betas off for the testers. Those
+  notes cover the whole version, betas included: most people never saw the
+  betas.
+- A version that only changes the beta channel itself goes out as a normal
+  release first, so people have the switch before the first beta.
+
 Never touch the signing key or its password. Docs-only changes don't need a
 release: `git push origin main` in the terminal is enough.
 

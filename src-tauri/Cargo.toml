@@ -31,6 +31,7 @@ tauri-plugin-single-instance = "2.5.4"
 tauri-plugin-updater = "2.14.1"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 ureq = "3.4.2"
+semver = "1.0.28"
 
 # Linux: shocker details go in the desktop's keyring (GNOME Keyring, KWallet) over D-Bus.
 [target.'cfg(target_os = "linux")'.dependencies]

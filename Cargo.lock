@@ -3350,6 +3350,7 @@ dependencies = [
  "pregsys-core",
  "pregsys-osc",
  "secret-service",
+ "semver",
  "serde",
  "serde_json",
  "serialport",

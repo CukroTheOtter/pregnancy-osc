@@ -1,6 +1,8 @@
 # Starts a new release. GitHub builds, signs and publishes it (.github/workflows/release.yml).
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 0.2.0 -Notes "What changed"
 # Bumps the version, runs the tests, commits, then pushes a v<version> tag with the notes.
+# A beta is a version like 0.3.0-beta.1: GitHub marks it a pre-release, so only
+# people who turned on "Try the next beta" get it (Settings > Updates).
 param(
   [Parameter(Mandatory)][string]$Version,
   [string]$Notes = "",
@@ -23,7 +25,7 @@ function Replace-First([string]$path, [string]$pattern, [string]$with) {
 }
 
 # Checks first, so nothing is half done.
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3" }
+if ($Version -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') { throw "Version must look like 1.2.3 (or 1.2.3-beta.1 for a beta)" }
 $login = gh api user --jq .login
 if ($login -ne "CukroTheOtter") { throw "gh is signed in as '$login'. Run: gh auth switch" }
 if (git status --porcelain) { throw "Commit or stash your changes first." }

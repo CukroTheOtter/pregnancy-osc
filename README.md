@@ -62,7 +62,7 @@ The pregnancy is stored as a **start time**, never a current size, so it's right
 ## Install and run
 
 ### Windows (installer)
-Download the `..._x64-setup.exe` from the newest [release](https://github.com/CukroTheOtter/pregnancy-osc/releases) and run it. It installs for your user only (no admin needed). After that the app updates itself: it checks at start-up, and **Settings > Updates** has an **Update now** button.
+Download the `..._x64-setup.exe` from the newest [release](https://github.com/CukroTheOtter/pregnancy-osc/releases) and run it. It installs for your user only (no admin needed). After that the app updates itself: it checks at start-up, and **Settings > Updates** has an **Update now** button. Want new things early? Turn on **Try the next beta 🧪** there: you get the next [beta](docs/betas.md), and it turns itself off once that beta is out for everyone.
 
 ### Build it yourself
 
@@ -130,7 +130,7 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 ## Privacy
 
 - VRChat logs are read **on this computer only** and never uploaded. Only display names, user IDs and avatar names are kept.
-- No VRChat login, no accounts, no analytics. Normally the only network traffic is OSC/OSCQuery to VRChat on your own machine, plus an update check against this project's GitHub releases at start-up.
+- No VRChat login, no accounts, no analytics. Normally the only network traffic is OSC/OSCQuery to VRChat on your own machine, plus an update check against this project's GitHub releases at start-up (with betas on, it also lists the releases on GitHub's API to find the newest beta).
 - **Privacy mode** (Settings > Look) shows everyone with made-up names and blurred pictures, for streaming and screenshots. It only changes what's on screen, and turns on by itself while OBS, Streamlabs, XSplit, Twitch Studio, Bandicam, PRISM, Meld or LIV runs (hover the 🙈 pill to see why).
 - **Optional:** "Show VRChat profile pictures" (off by default) loads each partner's public profile page on vrchat.com once, to get the same picture Discord shows in link previews. Pictures are shrunk and cached on your PC for a week.
 - **Optional:** a shocker (Settings > Feel it, off by default). PiShock over the internet sends commands to `do.pishock.com` with your username, API key and share code; OpenShock to `api.openshock.app` (or your own OpenShock server) with your API token; PiShock USB stays on this PC. Those details are kept in `shocker.dat` in the data folder, encrypted with Windows' DPAPI (only your Windows account on this PC can read it), never in the save, backups or Copy details.

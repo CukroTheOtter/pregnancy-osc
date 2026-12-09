@@ -306,6 +306,7 @@ export interface Settings {
   feedbackNever: boolean;
   /** The app version whose What's new pop-up was shown (it shows once after each update). */
   seenVersion?: string | null;
+  betaUpdates?: boolean;
 }
 
 export interface Person {
@@ -533,6 +534,14 @@ export interface AppData {
 export interface UpdateInfo {
   version: string;
   notes: string | null;
+  /** A beta (a pre-release on GitHub). */
+  beta: boolean;
+}
+
+/** An update check: the update, and whether the beta channel ended (no beta newer than the latest release). */
+export interface UpdateCheck {
+  update: UpdateInfo | null;
+  betaOver: boolean;
 }
 
 export interface Status {
