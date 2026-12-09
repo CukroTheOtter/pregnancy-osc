@@ -220,11 +220,22 @@ For example, with a usual litter of 4: 4 babies is 0, 5 is 0.15, 6 is 0.30, 8 is
 
 #### 2. Keep growing when overdue
 
-After the due date, Extra size grows from where it is up to 1. It starts slowly (no jump on the due date), speeds up, then slows down again, and reaches 1 about 6 weeks after the due date (`overdue.maxOverdueFraction`, 0.15 of the pregnancy's length):
+After the due date, Extra size grows from where it is up to 1. It starts slowly (no jump on the due date), speeds up, then slows down again, and reaches 1 about 6 pregnancy weeks after the due date (`overdue.maxOverdueFraction`, 0.15 of the pregnancy's length):
 
 | After the due date | 0 | 1 week | 2 weeks | 3 weeks | 4 weeks | 6 weeks |
 |---|---|---|---|---|---|---|
 | Share of the way to 1 | 0% | 7% | 26% | 50% | 74% | 100% |
+
+These are **pregnancy weeks**, the ones Home shows, so they scale with how long your pregnancy lasts (Home > Length). In real time, full Extra size comes:
+
+| Pregnancy length | 2 weeks past due (26%) | Full (6 weeks past due) |
+|---|---|---|
+| 9 months | 2 weeks | 6 weeks |
+| 1 month | 1½ days | 4½ days |
+| 1 week | about 8 hours | about 1 day (25 h) |
+| 1 day | about 1 hour 12 min | about 3½ hours |
+
+Labor's timing (Induce at week 41 to 43) uses the same weeks, so the two stay in step at any length.
 
 Twins and more already have some Extra size, so they have less left to grow.
 
