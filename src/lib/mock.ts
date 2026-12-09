@@ -277,10 +277,10 @@ function creditFun(timeMs: number, partner: Partner) {
   if (f) Object.assign(f, { partnerName: partner.name, partnerUserId: partner.userId });
 }
 
-/** Extra size for twins and more: one chart by count, one for litters by how many over the usual size (stage.rs SINGLES / LITTERS). */
+/** Extra size for twins and more: litters off by count (up to quads), litters on by how many over the usual size (stage.rs SINGLES / LITTERS). */
 function extraFor(babies: number, litter: number | null): number {
   const n = Math.min(babies, MAX_BABIES);
-  if (litter == null) return [0, 0.3, 0.5, 0.65, 0.75, 0.85, 0.9, 0.95][Math.max(1, n) - 1];
+  if (litter == null) return [0, 0.35, 0.6, 0.8][Math.min(4, Math.max(1, n)) - 1];
   return [0, 0.15, 0.3, 0.45, 0.6, 0.7, 0.8, 0.9][Math.min(7, Math.max(0, n - litter))];
 }
 

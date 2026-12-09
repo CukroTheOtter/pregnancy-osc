@@ -45,22 +45,24 @@ pub struct ExtraInput {
     pub max_overdue_fraction: f64,
 }
 
-/// Babies part, one at a time: by how many babies (1 to 8).
-const SINGLES: [f64; 8] = [0.0, 0.30, 0.50, 0.65, 0.75, 0.85, 0.90, 0.95];
-/// Babies part, litters: by how many over the usual size (0 to 7).
+/// Bigger for twins and more, litters off: by how many babies (1 to 4: quads
+/// is the most `roll_babies` gives).
+const SINGLES: [f64; 4] = [0.0, 0.35, 0.60, 0.80];
+/// Bigger for twins and more, litters on: by how many over the usual size (0 to 7).
 const LITTERS: [f64; 8] = [0.0, 0.15, 0.30, 0.45, 0.60, 0.70, 0.80, 0.90];
 
-/// Extra size from 0 to 1, in two parts:
-/// - Babies: set at conception, from `SINGLES` (by count) or `LITTERS` (by how
-///   many over the usual size; the usual size or fewer is a normal belly).
-/// - Overdue: fills the room left (1 - babies) past the due date, easing in and
-///   out (smoothstep) to full over `max_overdue_fraction` of the term.
+/// Extra size from 0 to 1, in two parts (each one a setting):
+/// - Bigger for twins and more: set at conception, from `SINGLES` (by count)
+///   or `LITTERS` (by how many over the usual size; the usual size or fewer
+///   is a normal belly).
+/// - Keep growing when overdue: past the due date, fills the room left up to
+///   1, easing in and out (smoothstep) over `max_overdue_fraction` of the term.
 pub fn extra_value(i: ExtraInput) -> f32 {
     let max = crate::fertility::MAX_BABIES as usize;
     let base = match (i.multiples, i.litter) {
         (false, _) => 0.0,
         (true, Some(usual)) => LITTERS[(i.babies as usize).min(max).saturating_sub(usual as usize).min(LITTERS.len() - 1)],
-        (true, None) => SINGLES[(i.babies as usize).clamp(1, max) - 1],
+        (true, None) => SINGLES[(i.babies as usize).clamp(1, SINGLES.len()) - 1],
     };
     let over = if i.overdue && i.progress > 1.0 {
         let t = ((i.progress - 1.0) / i.max_overdue_fraction.max(1e-6)).min(1.0);
@@ -101,17 +103,17 @@ mod tests {
         let mk = |progress, babies| ExtraInput { progress, babies, litter: None, multiples: true, overdue: true, max_overdue_fraction: 0.15 };
         let near = |a: f32, b: f64| (a as f64 - b).abs() < 1e-3;
         assert_eq!(extra_value(mk(0.5, 1)), 0.0);
-        assert!(near(extra_value(mk(0.5, 2)), 0.30));
-        assert!(near(extra_value(mk(0.5, 4)), 0.65));
-        assert!(near(extra_value(mk(0.5, 8)), 0.95));
-        assert!(near(extra_value(mk(0.5, 99)), 0.95), "capped at 8");
+        assert!(near(extra_value(mk(0.5, 2)), 0.35));
+        assert!(near(extra_value(mk(0.5, 3)), 0.60));
+        assert!(near(extra_value(mk(0.5, 4)), 0.80));
+        assert!(near(extra_value(mk(0.5, 9)), 0.80), "quads is the most");
         // Overdue eases in: nothing at the due date, about a quarter of the room by week 42,
         // half by week 43, full by week 46, then it stops.
         assert_eq!(extra_value(mk(1.0, 1)), 0.0);
         assert!(extra_value(mk(past(0.25), 1)) < 0.01, "no jump at the due date");
         assert!(near(extra_value(mk(past(2.0), 1)), 0.259));
         assert!(near(extra_value(mk(past(3.0), 1)), 0.5));
-        assert!(near(extra_value(mk(past(3.0), 2)), 0.65), "twins: half the room left");
+        assert!(near(extra_value(mk(past(3.0), 2)), 0.675), "twins: half the room left");
         assert_eq!(extra_value(mk(past(6.0), 3)), 1.0);
         assert_eq!(extra_value(mk(2.0, 3)), 1.0);
         // Both off.

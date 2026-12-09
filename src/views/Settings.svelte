@@ -967,7 +967,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
   </Section>
 
   <Section id="belly" title="🫃 Belly">
-    <Toggle bind:checked={s.biggerForMultiples} label="Bigger for twins and more" hint="Twins a bit bigger, triplets more, and so on up to 8. In a litter, only litters bigger than usual, by how many more." onchange={() => commit()} />
+    <Toggle bind:checked={s.biggerForMultiples} label="Bigger for twins and more" hint="Twins a little bigger, triplets more, quads the most. In a litter, only litters bigger than usual: the more extra babies, the bigger." onchange={() => commit()} />
     <Toggle bind:checked={s.growWhenOverdue} label="Keep growing when overdue" hint="After the due date the belly keeps growing, slowly at first: about a quarter of the way to the biggest size by week 42, all of it by week 46. To make it smaller, turn down Belly_Bigger on your avatar." onchange={() => commit()} />
     <span class="muted small">Both need Bigger Belly from the Pregnancy System SDK (<code>Pregnancy/BellyExtra</code>).</span>
     {#if lacks("bellyExtra")}{@render cantShow("a bigger belly", "Extra size")}{/if}
