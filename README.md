@@ -66,7 +66,7 @@ The pregnancy is stored as a **start time**, never a current size, so it's right
 ## Install and run
 
 ### Windows (installer)
-Download it from [vrc-pregnancy.com/app](https://vrc-pregnancy.com/app), or the `..._x64-setup.exe` from the newest [release](https://github.com/CukroTheOtter/pregnancy-osc/releases), and run it. It installs for your user only (no admin needed). After that the app updates itself: it checks at start-up, and **Settings > Updates** has an **Update now** button. Want new things early? Turn on **Try the next beta 🧪** there: you get the next [beta](docs/betas.md), and it turns itself off once that beta is out for everyone.
+Download it from [vrc-pregnancy.com/app](https://vrc-pregnancy.com/app), or the `..._x64-setup.exe` from the newest [release](https://github.com/CukroTheOtter/pregnancy-osc/releases), and run it. It installs for your user only (no admin needed). After that the app updates itself: it checks at start-up, and **Settings > Updates** has an **Update now** button. It closes, updates and opens again, with its window open if it was before. Want new things early? Turn on **Try the next beta 🧪** there: you get the next [beta](docs/betas.md), and it turns itself off once that beta is out for everyone.
 
 ### Build it yourself
 

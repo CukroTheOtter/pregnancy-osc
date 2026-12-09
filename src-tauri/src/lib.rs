@@ -189,7 +189,10 @@ pub fn run() {
             steamvr::spawn(handle.clone(), shared.clone());
 
             let start_in_tray = shared.data.lock().unwrap().settings.start_in_tray;
-            let hide = starts_hidden(&args, start_in_tray);
+            // After an update, the window opens again if it was open (the relaunch
+            // reuses the first start's --autostart / --tray).
+            let was_open = updates::take_window_open(&data_dir);
+            let hide = starts_hidden(&args, start_in_tray) && !was_open;
             if let Some(w) = app.get_webview_window("main") {
                 if !hide {
                     let _ = w.show();

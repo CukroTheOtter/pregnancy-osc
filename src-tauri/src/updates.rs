@@ -2,6 +2,7 @@
 
 use crate::state::{EngineCmd, Shared};
 use serde::Serialize;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -122,6 +123,11 @@ pub async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Resu
 
     // The installer closes the app, so hand the avatar back and save first.
     let shared = app.state::<Arc<Shared>>().inner().clone();
+    // The relaunch gets the first start's arguments (--autostart, --tray), which can
+    // keep it in the tray: note that the window was open, so it opens again.
+    if app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)) {
+        remember_window_open(&shared.data_dir);
+    }
     shared.quitting.store(true, Ordering::SeqCst);
     let (tx, rx) = mpsc::channel();
     shared.send(EngineCmd::Shutdown(tx));
@@ -133,6 +139,24 @@ pub async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Resu
     }
     // Windows exits inside install(); elsewhere (or if it failed) start again.
     app.restart();
+}
+
+/// Marks that the window was open when an update started (see `install_update`).
+const WINDOW_OPEN_MARK: &str = "window-open-for-update";
+
+fn remember_window_open(dir: &Path) {
+    let _ = std::fs::write(dir.join(WINDOW_OPEN_MARK), b"");
+}
+
+/// At start-up: was the window open when an update closed the app? Reads the
+/// mark once (and removes it); one older than 15 minutes (a failed update) doesn't count.
+pub fn take_window_open(dir: &Path) -> bool {
+    let path = dir.join(WINDOW_OPEN_MARK);
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < Duration::from_secs(15 * 60)));
+    let _ = std::fs::remove_file(&path);
+    fresh
 }
 
 /// The releases page; a version's notes are its release text (the tag's message).
@@ -238,5 +262,16 @@ mod tests {
         assert_eq!(pick_beta(&tags(&[("v0.19.3", false)])), None);
         // Odd tags are skipped.
         assert_eq!(pick_beta(&tags(&[("v0.19.3", false), ("nightly", true), ("v0.21.0-beta.1 x", true)])), None);
+    }
+
+    #[test]
+    fn the_window_opens_again_after_an_update() {
+        let dir = std::env::temp_dir().join(format!("pregsys-window-mark-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!take_window_open(&dir), "no mark: as the arguments say");
+        remember_window_open(&dir);
+        assert!(take_window_open(&dir), "open before the update");
+        assert!(!take_window_open(&dir), "only once");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
