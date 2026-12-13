@@ -38,7 +38,7 @@ Everyone you've been with, with fun stats: WooHoos, times pregnant by them, kids
 ## Avatar parameters
 Everything uses the `Pregnancy/` prefix (old names still work as backups). Full list: [osc-parameters.md](osc-parameters.md).
 
-- **App parameters** (the app drives or reads them): `Pregnancy/Stage`, `Pregnancy/BellyExtra`, `Pregnancy/AppActive`, `Pregnancy/AppHeartbeat`, `Pregnancy/FertileLevel`, `Pregnancy/Waiting`, `Pregnancy/BabyCount`.
+- **App parameters** (the app drives or reads them): `Pregnancy/Stage`, `Pregnancy/BellyExtra`, `Pregnancy/AppActive`, `Pregnancy/AppHeartbeat`, `Pregnancy/FertileLevel`, `Pregnancy/Waiting`, `Pregnancy/BabyCount`, `Pregnancy/FetalMovement`, `Pregnancy/KickRequest`, `Pregnancy/Labor`.
 - **Sync** (follow you onto every avatar, anyone can add): starts with `Pregnancy/HideBelly`, `Pregnancy/FetalSounds`. App parameters can't be added here.
 - SPS socket params (read): for detecting WooHoos (names found on the avatar).
 
@@ -47,7 +47,7 @@ Everything uses the `Pregnancy/` prefix (old names still work as backups). Full 
 - A pregnancy counts from the moment of the WooHoo.
 - Baby genders (Random or Off) are rolled at conception and shown from week 20.
 - Waiting card shows who you were with.
-- Baby count rolled at conception, revealed about week 12; odds set by the user.
+- Baby count rolled at conception, revealed in the app about week 12 (the avatar's `BabyCount` has it from the start); odds set by the user.
 - Kids count when you press "Welcome your baby".
 
 ## Build order

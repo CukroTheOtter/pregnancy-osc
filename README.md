@@ -117,6 +117,8 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 | VRChat starts | Links up, snaps the belly to the app's timeline. |
 | Avatar switch | Snaps the belly on the new avatar. |
 | Pregnancy paused | Lets go of the belly and extra size, so you can set them in-game. Kicks carry on (labor waits). |
+| Kicks | From week 16, strong from 24, big from 32. Avatars with `Pregnancy/KickRequest` (Pregnancy System 1.0.8 and later) get "how hard" and pick the kick themselves; older ones get the kick on `Pregnancy/FetalMovement`. See [the parameters](docs/osc-parameters.md). |
+| Baby count | `Pregnancy/BabyCount` has the real count from the start of a pregnancy, so the avatar can use it early. The app keeps it a surprise until about week 12. |
 | Chatbox on (Settings) | Shows your own message in the chatbox when a pregnancy starts, pauses, resumes, stops, and more, then clears it. Can also always show your pregnancy status (and the other parent); by default not while your belly is hidden. |
 | Public instance (Settings > Safety) | By default the belly is hidden and labor waits in Public and Group Public instances (pick any instance types). Your own Hide Belly isn't changed, so it's back as you left it in the next instance. Home's **Show here** shows it anyway until you leave. |
 | VRChat's Safe Mode (Settings > Safety) | On by default: Safe Mode (the panic button, even from the loading screen) turns Hide Belly on, so the belly is hidden in any instance and stays hidden after Safe Mode ends, until you tap **Show** on Home or turn Hide Belly off in-game. Needs log reading. |
