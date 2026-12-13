@@ -173,9 +173,10 @@ pub struct Driver {
     paused: bool,
     /// The belly was changed in-game and is being put back: (game, app).
     snap_back: Option<(f32, f32)>,
-    /// Belly movement: when the next kick is due, when FetalMovement goes back to 0.
+    /// Belly movement: when the next kick is due, when the kick parameter
+    /// (`fetalMovement` or `kickRequest`, kept here) goes back to 0.
     next_kick_ms: Option<i64>,
-    kick_reset_ms: Option<i64>,
+    kick_reset_ms: Option<(i64, &'static str)>,
     /// Kicks sent since the engine last asked (for the kick log), and
     /// whether each came from the debug button.
     kicks_sent: Vec<(KickStrength, bool)>,
@@ -718,11 +719,9 @@ impl Driver {
             _ => 0,
         };
         self.push(&mut out, "labor", ParamValue::Int(labor), force);
-        // Babies are only shown once they could be seen on a scan.
-        let count = match preg {
-            Some(p) if p.timeline.progress(now_ms) * TERM_WEEKS >= fertility::BABY_REVEAL_WEEK => p.baby_count as i32,
-            _ => 0,
-        };
+        // The real count from the start, even before the app reveals it
+        // (week 12), so the avatar can use it any time.
+        let count = preg.map_or(0, |p| p.baby_count as i32);
         self.push(&mut out, "babyCount", ParamValue::Int(count), force);
         let waiting = preg.is_none() && data.pending_for(aid.as_deref()).is_some();
         self.push(&mut out, "waiting", ParamValue::Bool(waiting), force);
@@ -831,18 +830,43 @@ impl Driver {
         out
     }
 
+    /// `KickRequest` if the avatar is known to have it (newer SDKs: the app
+    /// says how hard, the avatar picks the kick and syncs it on
+    /// FetalMovement). Never guessed while the parameter list is unknown.
+    fn kick_request_name(&self) -> Option<String> {
+        if let Some(n) = self.overrides.get("kickRequest").filter(|n| !n.trim().is_empty()) {
+            return Some(n.clone());
+        }
+        let list = self.avatar_params.as_ref()?;
+        self.mapping.resolve("kickRequest", list).map(str::to_string)
+    }
+
     fn send_kick(&mut self, out_now_ms: i64, s: KickStrength) -> Option<Send> {
-        let name = self.name_for("fetalMovement")?;
-        let value = ParamValue::Int(self.mapping.kicks.value(s));
-        self.kick_reset_ms = Some(out_now_ms + self.mapping.kicks.hold_ms.max(100));
+        let hold = self.mapping.kicks.hold_ms.max(100);
+        let send = if let Some(name) = self.kick_request_name() {
+            // Codes fixed by the SDK, not the Kick values setting.
+            let code = match s {
+                KickStrength::Weak => 1,
+                KickStrength::Strong => 2,
+                KickStrength::Extreme => 3,
+            };
+            Send { key: "kickRequest".into(), name, value: ParamValue::Int(code) }
+        } else {
+            let name = self.name_for("fetalMovement")?;
+            Send { key: "fetalMovement".into(), name, value: ParamValue::Int(self.mapping.kicks.value(s)) }
+        };
+        self.kick_reset_ms = Some((out_now_ms + hold, if send.key == "kickRequest" { "kickRequest" } else { "fetalMovement" }));
         self.kicks_sent.push((s, false));
-        Some(Send { key: "fetalMovement".into(), name, value })
+        Some(send)
     }
 
     fn send_contraction(&mut self, now_ms: i64) -> Option<Send> {
-        let name = self.name_for("fetalMovement")?;
-        self.kick_reset_ms = Some(now_ms + labor::CONTRACTION_MS);
-        Some(Send { key: "fetalMovement".into(), name, value: ParamValue::Int(self.mapping.kicks.contraction) })
+        let (key, name, code) = match self.kick_request_name() {
+            Some(name) => ("kickRequest", name, 4),
+            None => ("fetalMovement", self.name_for("fetalMovement")?, self.mapping.kicks.contraction),
+        };
+        self.kick_reset_ms = Some((now_ms + labor::CONTRACTION_MS, key));
+        Some(Send { key: key.into(), name, value: ParamValue::Int(code) })
     }
 
     /// A WooHoo while pregnant (given or received): the baby wakes up, kicks
@@ -867,11 +891,11 @@ impl Driver {
         }
         self.partner_was_here = boost;
         // A pending reset back to 0 comes first.
-        if let Some(t) = self.kick_reset_ms {
+        if let Some((t, key)) = self.kick_reset_ms {
             if now_ms >= t {
                 self.kick_reset_ms = None;
-                let name = self.name_for("fetalMovement")?;
-                self.extra.push(Send { key: "fetalMovement".into(), name, value: ParamValue::Int(0) });
+                let name = if key == "kickRequest" { self.kick_request_name() } else { self.name_for(key) }?;
+                self.extra.push(Send { key: key.into(), name, value: ParamValue::Int(0) });
             }
             return Some(());
         }
@@ -914,8 +938,8 @@ impl Driver {
         }
         self.next_contraction_ms = None;
         // A paused pregnancy still kicks: only its clock (and the belly) stops.
-        // Eggs kick too, if the avatar has FetalMovement (`send_kick` skips
-        // avatars without it).
+        // Eggs kick too, if the avatar has FetalMovement or KickRequest
+        // (`send_kick` skips avatars without either).
         if !s.kicks {
             self.next_kick_ms = None;
             return None;
@@ -1559,14 +1583,15 @@ mod tests {
     }
 
     #[test]
-    fn baby_count_waits_for_week_12() {
+    fn baby_count_is_sent_from_the_start() {
         let mut d = Driver::new(Mapping::default());
         d.set_connected(true);
         let mut data = data_pregnant();
         data.pregnancies[0].baby_count = 2;
         let n = |out: &[Send]| out.iter().find(|s| s.key == "babyCount").map(|s| s.value);
-        assert_eq!(n(&d.tick(T0 + 7 * crate::timeline::DAY_MS, &data)), Some(ParamValue::Int(0)));
-        assert_eq!(n(&d.tick(T0 + 90 * crate::timeline::DAY_MS, &data)), Some(ParamValue::Int(2)));
+        assert_eq!(n(&d.tick(T0 + 7 * crate::timeline::DAY_MS, &data)), Some(ParamValue::Int(2)), "before the reveal too");
+        data.pregnancies.clear();
+        assert_eq!(n(&d.tick(T0 + 8 * crate::timeline::DAY_MS, &data)), Some(ParamValue::Int(0)), "0 when not pregnant");
     }
 
     #[test]
@@ -1655,6 +1680,99 @@ mod tests {
         let start = T0 + 210 * DAY_MS;
         assert!((0..2000).all(|i| d.tick(start + i * 60_000, &data).iter().all(|s| s.key != "fetalMovement")));
         assert!(d.take_kicks().is_empty());
+    }
+
+    /// A driver for an avatar with the core parameters plus `extra` keys,
+    /// using custom Kick values (which KickRequest must ignore).
+    fn kick_avatar(extra: &[&str]) -> Driver {
+        let mut mapping = Mapping::default();
+        mapping.kicks.weak = 7;
+        mapping.kicks.strong = 8;
+        mapping.kicks.extreme = 9;
+        mapping.kicks.contraction = 11;
+        let mut d = Driver::new(mapping.clone());
+        d.set_connected(true);
+        let names: Vec<_> = ["stage", "appActive", "appHeartbeat", "labor"]
+            .iter()
+            .chain(extra)
+            .map(|k| (mapping.parameters[*k].name.clone(), None))
+            .collect();
+        d.set_avatar_params(names, T0);
+        d
+    }
+
+    #[test]
+    fn kick_request_gets_how_hard_and_never_fetal_movement() {
+        let mut d = kick_avatar(&["fetalMovement", "kickRequest"]);
+        let data = data_pregnant();
+        let start = T0 + 210 * DAY_MS;
+        for (i, (s, code)) in [(KickStrength::Weak, 1), (KickStrength::Strong, 2), (KickStrength::Extreme, 3)].into_iter().enumerate() {
+            let at = start + i as i64 * 60_000;
+            d.kick_now(s);
+            let out = d.tick(at, &data);
+            assert!(out.iter().all(|s| s.key != "fetalMovement"));
+            assert_eq!(out.iter().find(|s| s.key == "kickRequest").map(|s| s.value), Some(ParamValue::Int(code)));
+            let back = (1..10).find_map(|j| d.tick(at + j * 1000, &data).into_iter().find(|s| s.key == "kickRequest").map(|s| s.value));
+            assert_eq!(back, Some(ParamValue::Int(0)));
+        }
+        // Its own kicks too: a day of them, all 1-3 then 0, none on FetalMovement.
+        let mut seen = vec![];
+        for i in 0..2000 {
+            for s in d.tick(start + 600_000 + i * 30_000, &data) {
+                assert_ne!(s.key, "fetalMovement");
+                if s.key == "kickRequest" {
+                    seen.push(s.value);
+                }
+            }
+        }
+        assert!(seen.iter().any(|v| *v != ParamValue::Int(0)), "it kicks");
+        assert!(seen.iter().all(|v| matches!(v, ParamValue::Int(0..=3))));
+    }
+
+    #[test]
+    fn contractions_go_to_kick_request_as_4() {
+        let mut d = kick_avatar(&["fetalMovement", "kickRequest"]);
+        let mut data = data_pregnant();
+        let start = T0 + 280 * DAY_MS;
+        data.pregnancies[0].labor = Some(crate::labor::Labor::new(false, 20, start));
+        let mut seen = vec![];
+        for i in 0..=400 {
+            for s in d.tick(start + i * 1000, &data) {
+                assert_ne!(s.key, "fetalMovement");
+                if s.key == "kickRequest" {
+                    seen.push((i, s.value));
+                }
+            }
+        }
+        assert_eq!(seen, vec![(300, ParamValue::Int(4)), (330, ParamValue::Int(0))]);
+    }
+
+    #[test]
+    fn without_kick_request_fetal_movement_keeps_the_kick_values() {
+        let mut d = kick_avatar(&["fetalMovement"]);
+        let data = data_pregnant();
+        let start = T0 + 210 * DAY_MS;
+        d.kick_now(KickStrength::Strong);
+        let out = d.tick(start, &data);
+        assert!(out.iter().all(|s| s.key != "kickRequest"));
+        assert_eq!(out.iter().find(|s| s.key == "fetalMovement").map(|s| s.value), Some(ParamValue::Int(8)));
+        let back = (1..10).find_map(|j| d.tick(start + j * 1000, &data).into_iter().find(|s| s.key == "fetalMovement").map(|s| s.value));
+        assert_eq!(back, Some(ParamValue::Int(0)));
+        // Contractions use the custom code too.
+        let mut data = data_pregnant();
+        let start = T0 + 280 * DAY_MS;
+        data.pregnancies[0].labor = Some(crate::labor::Labor::new(false, 20, start));
+        let c = (0..=400).find_map(|i| d.tick(start + i * 1000, &data).into_iter().find(|s| s.key == "fetalMovement").map(|s| s.value));
+        assert_eq!(c, Some(ParamValue::Int(11)));
+    }
+
+    #[test]
+    fn kick_request_alone_is_enough_to_kick() {
+        let mut d = kick_avatar(&["kickRequest"]);
+        let data = data_pregnant();
+        let start = T0 + 210 * DAY_MS;
+        let kicked = (0..2000).any(|i| d.tick(start + i * 60_000, &data).iter().any(|s| s.key == "kickRequest" && s.value != ParamValue::Int(0)));
+        assert!(kicked);
     }
 
     #[test]

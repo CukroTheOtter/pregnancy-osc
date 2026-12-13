@@ -9,8 +9,9 @@ export const PARAM_INFO: Record<string, { label: string; text: string }> = {
   appHeartbeat: { label: "Heartbeat", text: "Flips every second. If it stops, the app has closed." },
   fertileLevel: { label: "Fertile level", text: "0 low, 1 medium, 2 high, 3 peak." },
   waiting: { label: "Waiting", text: "True during the grace period after a WooHoo." },
-  babyCount: { label: "Baby count", text: "0 until it can be seen (week 12), then 1 to 4." },
-  fetalMovement: { label: "Fetal movement", text: "Kicks: the values sent are set under Kick values below." },
+  babyCount: { label: "Baby count", text: "How many babies, from the start (even before the app shows it). 0 when not pregnant." },
+  fetalMovement: { label: "Fetal movement", text: "The kick everyone sees. Older avatars: the values sent are set under Kick values below." },
+  kickRequest: { label: "Kick request", text: "How hard: 1 little, 2 strong, 3 big, 4 contraction. The avatar picks the kick. Not synced." },
   labor: { label: "Labor", text: "0 none, 1 early labor, 2 water broke, 3 pushing (laying, for eggs), 4 born (laid). Eggs never send 2. Contractions go to Fetal movement." },
   controlStart: { label: "Menu: Start", text: "Button in the avatar's App Controls menu. Starts a pregnancy; held 2 seconds from week 37, starts labor." },
   controlPause: { label: "Menu: Pause", text: "Button in the avatar's App Controls menu. Pauses or resumes." },
@@ -20,10 +21,10 @@ export const PARAM_INFO: Record<string, { label: string; text: string }> = {
 /** The app can't work on an avatar without these. */
 export const REQUIRED = ["stage", "appActive", "appHeartbeat"];
 
-/** Optional parameters, by the feature each one turns on. */
-export const FEATURES: { label: string; keys: string[] }[] = [
+/** Optional parameters, by the feature each one turns on (`any`: one of the keys is enough). */
+export const FEATURES: { label: string; keys: string[]; any?: boolean }[] = [
   { label: "Bigger belly", keys: ["bellyExtra"] },
-  { label: "Kicks", keys: ["fetalMovement"] },
+  { label: "Kicks", keys: ["fetalMovement", "kickRequest"], any: true },
   { label: "Labor", keys: ["labor"] },
   { label: "Menu buttons", keys: ["controlStart", "controlPause", "controlStop"] },
   { label: "Fertile level", keys: ["fertileLevel"] },
@@ -53,4 +54,12 @@ export function hasParam(mapping: Mapping | null | undefined, p: AvatarProfile |
   const names = custom ? [custom] : def?.name ? [def.name, ...(def.aliases ?? [])] : [];
   if (!names.length) return null;
   return names.some((n) => p.params.includes(n));
+}
+
+/** Whether the avatar can kick: it has FetalMovement or KickRequest (null: unknown). */
+export function canKick(mapping: Mapping | null | undefined, p: AvatarProfile | null | undefined): boolean | null {
+  const a = hasParam(mapping, p, "fetalMovement");
+  const b = hasParam(mapping, p, "kickRequest");
+  if (a || b) return true;
+  return a === null && b === null ? null : false;
 }

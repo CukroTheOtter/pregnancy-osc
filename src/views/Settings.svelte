@@ -15,7 +15,7 @@
   import { cycleMs, graceMs, termMs } from "../lib/fertility";
   import BabyOdds from "../components/BabyOdds.svelte";
   import { DEFAULT_PLUG_TYPES, HAPTICS_DISABLED, HOLE_TYPES, PLUG_TYPES, spsNewerText, spsTooNew } from "../lib/sps";
-  import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, hasParam, syncLabel } from "../lib/params";
+  import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, canKick, hasParam, syncLabel } from "../lib/params";
   import { humanDuration, week as weekOf } from "../lib/timeline";
   import { pregnancyFor } from "../lib/scope";
   import type { FoundShocker, HapticSettings, InstanceKind, ShockerAccount, ShockerRole, ShockerView, ShockerLink, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
@@ -976,7 +976,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
   <Section id="movement" title="💓 Kicks">
     {#snippet extra()}<span class="pill" class:ok={s.kicks} class:off={!s.kicks}>{s.kicks ? s.kickFrequency : "off"}</span>{/snippet}
     <Toggle bind:checked={s.kicks} label="Kicks" hint="The app sends kicks to your avatar from week 16, even in the tray (not while the belly is hidden)" onchange={() => commit()} />
-    {#if lacks("fetalMovement")}{@render cantShow("kicks", "Fetal movement")}{/if}
+    {#if canKick(mapInfo?.mapping, worn) === false}{@render cantShow("kicks", "Fetal movement")}{/if}
     {#if s.kicks}
       <div class="field">
         <strong>How often</strong>
@@ -1478,7 +1478,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
     {#if mapInfo}
       <details class="out details">
       <summary class="out-title">💓 Kick values</summary>
-      <p class="muted small">Sent to Fetal movement. The SDK plays a different kick for 1, 2 and 3, and goes back to 0 after the hold time. During labor, the contraction value is held for 30 s instead. If your avatar also makes its own random kicks, have its kick layer pause while <code>Pregnancy/AppActive</code> is on.</p>
+      <p class="muted small">Sent to Fetal movement. The SDK plays a different kick for 1, 2 and 3, and goes back to 0 after the hold time. During labor, the contraction value is held for 30 s instead. If your avatar also makes its own random kicks, have its kick layer pause while <code>Pregnancy/AppActive</code> is on. Avatars with Kick request (newer SDKs) get 1 to 4 there instead and pick the kick themselves, so these don't apply.</p>
       <div class="kickvals">
         <label class="field">Little<input type="number" bind:value={mapInfo.mapping.kicks.weak} /></label>
         <label class="field">Strong<input type="number" bind:value={mapInfo.mapping.kicks.strong} /></label>

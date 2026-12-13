@@ -47,8 +47,9 @@ Found in the avatar's Settings > App Controls menu. These names can't be changed
 |---|---|---|---|
 | `Pregnancy/FertileLevel` | int, synced | App | **How fertile you are right now.** 0 low, 1 medium, 2 high, 3 peak, from the cycle or the set hours (Settings > Fertility). Always 0 while pregnant or waiting. Use it for a fertility indicator. |
 | `Pregnancy/Waiting` | bool, synced | App | **"Waiting to find out."** On during the grace period after a WooHoo, before the app reveals whether it took. |
-| `Pregnancy/BabyCount` | int, synced | App | **How many babies.** 0 until they can be seen (week 12), then 1 to 4. |
-| `Pregnancy/FetalMovement` | int, synced | App | **A kick.** 1 little, 2 strong, 3 big (editable in Settings > Advanced), then back to 0 after 1.5 s. Kicks start at week 16, strong from 24, big from 32. During labor: **4 = a contraction**, held 30 s. |
+| `Pregnancy/BabyCount` | int, synced | App | **How many babies.** The real count for the whole pregnancy (1 and up), even before the app shows it at week 12. 0 when not pregnant. |
+| `Pregnancy/KickRequest` | int, local | App | **How hard to kick** (SDK 1.0.8 and later). 1 little, 2 strong, 3 big, **4 a contraction**, then back to 0 after 1.5 s (a contraction: 30 s). The avatar picks the kick itself and puts it on `FetalMovement`. Kicks start at week 16, strong from 24, big from 32. |
+| `Pregnancy/FetalMovement` | int, synced | App or avatar | **The kick everyone sees.** With `KickRequest`, the avatar sets it and the app leaves it alone. Avatars without `KickRequest`: the app sends 1 little, 2 strong, 3 big (editable in Settings > Advanced), then back to 0 after 1.5 s, and during labor **4 = a contraction**, held 30 s. |
 | `Pregnancy/Labor` | int, synced | App | **Labor.** 0 none, 1 early labor, 2 water broken, 3 pushing, 4 born (while the belly goes down, about 10 s). Use the change to 2 for the water breaking. Eggs ([eggs.md](eggs.md)): 1, 3 (laying), 4 (laid), never 2. |
 | `Pregnancy/FetalSounds` | bool, synced | Both | **Heartbeat / womb sounds on or off.** You toggle it in-game; the app keeps it the same on every avatar. |
 
@@ -95,9 +96,10 @@ What the app drives or reads. Rename them in **Settings > Advanced** (or per ava
 | `Pregnancy/Control/Stop` | bool | **no** | 0 | Read. Button: held for 2 seconds, stops the pregnancy (removed as if it never happened). |
 | `Pregnancy/FertileLevel` | int | yes | 8 | Optional. 0 low, 1 medium, 2 high, 3 peak. 0 while pregnant or waiting. |
 | `Pregnancy/Waiting` | bool | yes | 1 | Optional. True during the grace period after a WooHoo. |
-| `Pregnancy/BabyCount` | int | yes | 8 | Optional. 0 until the babies can be seen (week 12), then 1 to 4. |
+| `Pregnancy/BabyCount` | int | yes | 8 | Optional. How many babies, from the start of the pregnancy (before the app reveals it at week 12 too). 0 when not pregnant. |
 | `Pregnancy/Labor` | int | yes | 8 | Optional. **Labor phase:** 0 none, 1 early (contractions getting closer), 2 the water broke, 3 pushing, 4 born (held while the belly goes down over about 10 s, then 0). See [Labor and birth](#labor-and-birth). |
-| `Pregnancy/FetalMovement` | int | yes | 8 | Optional. **Kicks:** the app sets it to the little / strong / big kick code (default 1 / 2 / 3, editable under Settings > Advanced > Kick values), then back to 0 after 1.5 s. The SDK's kick layer plays a different kick for each code, and only rolls its own kicks while `Pregnancy/AppActive` is off. Kicks start at week 16; strong from 24, big from 32. |
+| `Pregnancy/KickRequest` | int | **no** | 0 | Optional, not saved. **How hard:** 1 little, 2 strong, 3 big, 4 a contraction, then back to 0 after 1.5 s (a contraction: 30 s). Fixed codes (Kick values don't apply). The avatar picks a kick of that strength and syncs it on `FetalMovement`. When the avatar has it, the app never writes `FetalMovement`. |
+| `Pregnancy/FetalMovement` | int | yes | 8 | Optional. **The kick everyone sees.** With `KickRequest`, the avatar sets it. Without it (older SDKs, other avatars), the app sets it to the little / strong / big kick code (default 1 / 2 / 3, editable under Settings > Advanced > Kick values), then back to 0 after 1.5 s. The SDK's kick layer plays a different kick for each code, and only rolls its own kicks while `Pregnancy/AppActive` is off. Kicks start at week 16; strong from 24, big from 32. An avatar with either one can kick. |
 
 Older names still work as backups: `Pregnancy/Active`, `Pregnancy/Heartbeat` and the `PregnancyOSC/...` names. Parameter files from earlier versions are upgraded to the new names automatically (names you changed yourself are kept).
 
@@ -107,6 +109,8 @@ Older names still work as backups: `Pregnancy/Active`, `Pregnancy/Heartbeat` and
 3. Add a small local-only watchdog layer: "Beat A" (`AppHeartbeat` true) and "Beat B" (false), each switching to the other on change. From each, a transition with exit time 5 s goes to "Timeout", which has a local parameter driver setting `AppActive = false`.
 
 If your avatar makes its own random kicks, have its kick layer pause while `AppActive` is on too, so only the app's kicks play.
+
+**Kicks on your own avatar:** the simple way is `FetalMovement` alone (synced int): play a kick for 1, 2 and 3, and a contraction for 4. To pick the kick on the avatar instead, add `KickRequest` too (int, **not synced**, **not saved**): a local-only layer turns each request (1–4, "how hard") into the kick to play and writes it to `FetalMovement` ("the kick everyone sees"), then clears it when the request goes back to 0.
 
 **Without these, everything still works.** The app writes the belly about once a second, which overwrites anything the avatar's counter adds in between.
 
@@ -179,7 +183,7 @@ Each buzz is held at least 400 ms (OGB reads on its own clock). OGB forgets ever
 | Situation | What the app does |
 |---|---|
 | Running, pregnant | Writes `stage` from the timeline about every `sendIntervalMs` (default 1 s) when it changed by at least `minStageChange`, and re-sends it every second anyway so in-game changes are put back. Plus Active and the heartbeat. |
-| Running, pregnancy paused | Does not write `stage` or `bellyExtra`, so you can set them in-game. Both are sent again on resume. Kicks (`fetalMovement`) carry on. |
+| Running, pregnancy paused | Does not write `stage` or `bellyExtra`, so you can set them in-game. Both are sent again on resume. Kicks carry on. |
 | Running, not pregnant | Does not write `stage` (so the in-game menu still works). Still holds Active and the heartbeat. |
 | App starts or VRChat connects | **Snaps** `stage` to the app's timeline, ignoring whatever the avatar did while the app was closed. A visible jump is expected. |
 | Avatar change | Loads that avatar's pregnancy (or its linked group's), snaps the belly, then re-sends the Sync parameters once the avatar has loaded. A birth's belly going down stops at the switch (it was the old avatar's). |
@@ -188,7 +192,7 @@ Each buzz is held at least 400 ms (OGB reads on its own clock). OGB forgets ever
 | Chatbox (Settings > Chatbox, off by default) | Shows a message per event (started, paused, resumed, stopped, born, WooHoo, not pregnant, achievement) with `/chatbox/input`, at most one every 2 s, then clears it after "Show each message for" (default 8 s). Optional status line ("Always show pregnancy status", with or without the partner) is re-sent every 4 s while pregnant, and comes back after each event message. |
 | Exit (or VRChat closes, or tracking paused) | Sends the final belly value, then Active false. The avatar's clock carries on from there. |
 | Past the due date | `stage` stays at 1. `bellyExtra` grows slowly from where it is up to 1 over `overdue.maxOverdueFraction` of the term (default 15%, about 6 weeks at 9 months), then stops. See [Extra size](#extra-size). |
-| Labor | See below. Kicks stop; `fetalMovement` sends contractions instead. |
+| Labor | See below. Kicks stop; contractions go out instead (4 on `kickRequest`, or on `fetalMovement` for avatars without it). |
 | Birth | The belly (and extra size) goes down to 0 over about 10 s, with `labor` = 4, then the belly is left alone. |
 
 ### Extra size

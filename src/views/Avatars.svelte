@@ -296,7 +296,10 @@
     const missing = REQUIRED.filter((k) => on(k) && hasParam(mapping, p, k) === false);
     if (missing.length) return `missing ${missing.map((k) => PARAM_INFO[k]?.label ?? k).join(", ")}`;
     const feats = FEATURES.filter((f) => f.keys.some((k) => on(k)));
-    const has = feats.filter((f) => f.keys.filter(on).every((k) => hasParam(mapping, p, k) === true));
+    const has = feats.filter((f) => {
+      const keys = f.keys.filter(on);
+      return f.any ? keys.some((k) => hasParam(mapping, p, k) === true) : keys.every((k) => hasParam(mapping, p, k) === true);
+    });
     return `ready · ${has.length} of ${feats.length} features`;
   }
 

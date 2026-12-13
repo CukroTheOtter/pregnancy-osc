@@ -95,6 +95,12 @@
       "synced": true,
       "optional": true
     },
+    "kickRequest": {
+      "name": "Pregnancy/KickRequest",
+      "type": "int",
+      "synced": false,
+      "optional": true
+    },
     "labor": {
       "name": "Pregnancy/Labor",
       "type": "int",
