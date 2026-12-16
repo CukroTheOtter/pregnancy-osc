@@ -777,7 +777,7 @@ export const mock = {
     def.sync.forEach((d, i) => {
       const row = m.sync.find((s) => s.role === d.role);
       if (!row) m.sync.splice(Math.min(i, m.sync.length), 0, structuredClone(d));
-      else Object.assign(row, { type: "bool", name: row.name.trim() || d.name });
+      else Object.assign(row, { type: d.type, name: row.name.trim() || d.name });
     });
     for (const k of FIXED) if (def.parameters[k]) m.parameters[k] = structuredClone(def.parameters[k]);
     mapping = m;

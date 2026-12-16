@@ -39,7 +39,9 @@ export const PARAM_ORDER = [...REQUIRED, ...FEATURES.flatMap((f) => f.keys)];
 export const FIXED = ["controlStart", "controlPause", "controlStop"];
 
 /** Built-in Sync entries, by role. */
-export const SYNC_ROLES: Record<SyncRole, string> = { hideBelly: "🙈 Hide belly", fetalSounds: "🔊 Fetal sounds" };
+export const SYNC_ROLES: Record<SyncRole, string> = { hideBelly: "🙈 Hide belly", fetalSounds: "🔊 Fetal sounds", visibility: "👀 Who sees it" };
+export const SYNC_ROLE_TYPES: Record<SyncRole, "bool" | "int"> = { hideBelly: "bool", fetalSounds: "bool", visibility: "int" };
+export const SYNC_ROLE_NAMES: Record<SyncRole, string> = { hideBelly: "Pregnancy/HideBelly", fetalSounds: "Pregnancy/FetalSounds", visibility: "Pregnancy/Visibility" };
 
 /** Friendly name for a Sync entry (your own ones show their parameter name). */
 export function syncLabel(row: { name: string; role?: SyncRole }): string {

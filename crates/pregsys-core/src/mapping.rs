@@ -74,16 +74,27 @@ pub struct SyncParam {
 pub enum SyncRole {
     HideBelly,
     FetalSounds,
+    /// The SDK's Who Sees It: 0 everyone, 1 friends only, 2 only me.
+    Visibility,
 }
 
 impl SyncRole {
-    pub const ALL: [SyncRole; 2] = [SyncRole::HideBelly, SyncRole::FetalSounds];
+    pub const ALL: [SyncRole; 3] = [SyncRole::HideBelly, SyncRole::FetalSounds, SyncRole::Visibility];
+
+    /// Built-in entries keep their type (a rename never changes it).
+    pub fn kind(self) -> ParamType {
+        match self {
+            SyncRole::Visibility => ParamType::Int,
+            _ => ParamType::Bool,
+        }
+    }
 
     /// The end of its default name, used to spot a renamed one in older files.
     fn suffix(self) -> &'static str {
         match self {
             SyncRole::HideBelly => "HideBelly",
             SyncRole::FetalSounds => "FetalSounds",
+            SyncRole::Visibility => "Visibility",
         }
     }
 }
@@ -206,7 +217,7 @@ impl Mapping {
             if !seen {
                 // An older file: the default name, else one renamed but ending the same.
                 let found = self.sync.iter().position(|s| s.role.is_none() && s.name == def.name).or_else(|| {
-                    self.sync.iter().position(|s| s.role.is_none() && s.kind == ParamType::Bool && s.name.ends_with(role.suffix()))
+                    self.sync.iter().position(|s| s.role.is_none() && s.kind == role.kind() && s.name.ends_with(role.suffix()))
                 });
                 match found {
                     Some(j) => self.sync[j].role = Some(role),
@@ -214,7 +225,7 @@ impl Mapping {
                 }
             }
             if let Some(s) = self.sync.iter_mut().find(|s| s.role == Some(role)) {
-                s.kind = ParamType::Bool;
+                s.kind = role.kind();
                 s.name = s.name.trim().to_string();
                 if s.name.is_empty() || is_app_name(&self.parameters, &s.name) {
                     s.name = def.name.clone();
@@ -436,7 +447,8 @@ mod tests {
         assert!(m.parameters.get("hideBelly").is_none());
         assert_eq!(m.sync_role(SyncRole::HideBelly).map(|s| s.name.as_str()), Some("Custom/Hide"), "renamed: kept, with its role");
         assert_eq!(m.sync_role(SyncRole::FetalSounds).map(|s| s.name.as_str()), Some("Pregnancy/FetalSounds"), "off: put back");
-        assert_eq!(m.sync.len(), 2);
+        assert_eq!(m.sync_role(SyncRole::Visibility).map(|s| (s.name.as_str(), s.kind)), Some(("Pregnancy/Visibility", ParamType::Int)), "new in the SDK: added");
+        assert_eq!(m.sync.len(), 3);
     }
 
     #[test]
@@ -513,7 +525,8 @@ mod tests {
         m.apply_locks();
         assert_eq!(m.sync_role(SyncRole::HideBelly).map(|s| (s.name.as_str(), s.kind)), Some(("Pregnancy/HideBelly", ParamType::Bool)));
         assert!(m.sync_role(SyncRole::FetalSounds).is_some());
-        assert_eq!(m.sync.len(), 3);
+        assert_eq!(m.sync_role(SyncRole::Visibility).map(|s| s.kind), Some(ParamType::Int));
+        assert_eq!(m.sync.len(), 4);
     }
 
     #[test]

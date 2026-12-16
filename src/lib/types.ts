@@ -667,7 +667,7 @@ export interface ParamDef {
   aliases?: string[];
 }
 
-export type SyncRole = "hideBelly" | "fetalSounds";
+export type SyncRole = "hideBelly" | "fetalSounds" | "visibility";
 
 export interface Mapping {
   version: number;

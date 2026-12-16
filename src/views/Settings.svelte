@@ -15,7 +15,7 @@
   import { cycleMs, graceMs, termMs } from "../lib/fertility";
   import BabyOdds from "../components/BabyOdds.svelte";
   import { DEFAULT_PLUG_TYPES, HAPTICS_DISABLED, HOLE_TYPES, PLUG_TYPES, spsNewerText, spsTooNew } from "../lib/sps";
-  import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, canKick, hasParam, syncLabel } from "../lib/params";
+  import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, SYNC_ROLE_NAMES, SYNC_ROLE_TYPES, canKick, hasParam, syncLabel } from "../lib/params";
   import { humanDuration, week as weekOf } from "../lib/timeline";
   import { pregnancyFor } from "../lib/scope";
   import type { FoundShocker, HapticSettings, InstanceKind, ShockerAccount, ShockerRole, ShockerView, ShockerLink, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
@@ -1436,14 +1436,14 @@ It counts toward the limits (one a minute, 10 an hour).`,
 
     <div class="out on">
     <strong class="out-title">🔁 Follow you (Sync)</strong>
-    <p class="muted small">Your own avatar's parameters that follow you onto every avatar. The app remembers the last value it sees in-game (or that you set in Settings > Follow you) and sends it again whenever you switch avatars. Hide belly and Fetal sounds are built in: rename them if your avatar uses other names, but they can't be removed. Add anything else you like.</p>
+    <p class="muted small">Your own avatar's parameters that follow you onto every avatar. The app remembers the last value it sees in-game (or that you set in Settings > Follow you) and sends it again whenever you switch avatars. Hide belly, Fetal sounds and Who sees it are built in: rename them if your avatar uses other names, but they can't be removed. Add anything else you like.</p>
     <div class="params">
       {#each syncList as row, i}
         {@const why = clash(row)}
         <div class="syncrow" class:bad={!!why}>
           {#if row.role}
-            <span class="builtin"><strong>{SYNC_ROLES[row.role]}</strong> <span class="pill">built-in · bool</span></span>
-            <input class="grow" bind:value={row.name} placeholder={row.role === "hideBelly" ? "Pregnancy/HideBelly" : "Pregnancy/FetalSounds"} aria-label="{SYNC_ROLES[row.role]} parameter name" />
+            <span class="builtin"><strong>{SYNC_ROLES[row.role]}</strong> <span class="pill">built-in · {SYNC_ROLE_TYPES[row.role]}</span></span>
+            <input class="grow" bind:value={row.name} placeholder={SYNC_ROLE_NAMES[row.role]} aria-label="{SYNC_ROLES[row.role]} parameter name" />
           {:else}
             <input class="grow" bind:value={row.name} placeholder="Pregnancy/Something" aria-label="Parameter name" />
             <select bind:value={row.type} aria-label="Type">

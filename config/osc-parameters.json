@@ -118,6 +118,11 @@
       "name": "Pregnancy/FetalSounds",
       "type": "bool",
       "role": "fetalSounds"
+    },
+    {
+      "name": "Pregnancy/Visibility",
+      "type": "int",
+      "role": "visibility"
     }
   ],
   "kicks": {
