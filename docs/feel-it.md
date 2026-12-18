@@ -81,7 +81,7 @@ The **Strength** slider in Pregnancy OSC scales everything sent to OGB (100% sen
   - Check the name in OGB's link is spelled exactly as above.
 - **It stops after switching avatars:** OGB forgets values when you change avatar. The app sends them again every second while something is playing, so the next kick works.
 
-How the values are sent is in [osc-parameters.md](osc-parameters.md#2e-sent-to-ogb-feel-it-not-to-vrchat).
+How the values are sent is in [osc-parameters.md](osc-parameters.md#2c-sent-to-ogb-feel-it-not-to-vrchat).
 
 ---
 

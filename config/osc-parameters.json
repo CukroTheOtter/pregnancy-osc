@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "comment": "App parameters: rename them to match your avatar, or set a name to \"\" to turn one off. Sync: parameters the app remembers and re-sends on every avatar. See docs/osc-parameters.md.",
   "sendIntervalMs": 1000,
   "minStageChange": 0.004,
@@ -95,12 +95,6 @@
       "synced": true,
       "optional": true
     },
-    "kickRequest": {
-      "name": "Pregnancy/KickRequest",
-      "type": "int",
-      "synced": false,
-      "optional": true
-    },
     "labor": {
       "name": "Pregnancy/Labor",
       "type": "int",
@@ -124,12 +118,5 @@
       "type": "int",
       "role": "visibility"
     }
-  ],
-  "kicks": {
-    "weak": 1,
-    "strong": 2,
-    "extreme": 3,
-    "holdMs": 1500,
-    "contraction": 4
-  }
+  ]
 }

@@ -18,7 +18,7 @@
   import { BABY_REVEAL_WEEK, GENDER_REVEAL_WEEK, eggWord, genderEmoji, genderText, isEggs, kidWord } from "../lib/fertility";
   import { dueMs, humanDuration, pause, progress, resume, retime, setProgress, TERM_WEEKS } from "../lib/timeline";
   import type { Mapping, Settings } from "../lib/types";
-  import { canKick } from "../lib/params";
+  import { hasParam } from "../lib/params";
   import { onMount } from "svelte";
   import { instanceName } from "../lib/safety";
   import { babySize } from "../lib/sizes";
@@ -55,14 +55,14 @@
     const a = aid ? app.data?.avatars[aid] : undefined;
     return !!a && !(status?.avatarLoading && !viewingOther) && hasSystem(a) === false;
   });
-  // The avatar shown is known to have no FetalMovement or KickRequest, so it can't kick.
+  // The avatar shown is known to have no FetalMovement, so it can't kick.
   let mapping = $state<Mapping | null>(null);
   onMount(() => {
     api.getMapping().then((m) => (mapping = m.mapping), () => {});
   });
   const noKicks = $derived.by(() => {
     const a = aid ? app.data?.avatars[aid] : undefined;
-    return !(status?.avatarLoading && !viewingOther) && canKick(mapping, a) === false;
+    return !(status?.avatarLoading && !viewingOther) && hasParam(mapping, a, "fetalMovement") === false;
   });
   const shared = $derived.by(() => {
     const d = app.data;

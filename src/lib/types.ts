@@ -679,7 +679,6 @@ export interface Mapping {
   parameters: Record<string, ParamDef>;
   /** `role`: a built-in entry (renamable, never removed, always on/off). */
   sync: { name: string; type: "float" | "int" | "bool"; role?: SyncRole }[];
-  kicks: { weak: number; strong: number; extreme: number; holdMs: number; contraction?: number };
 }
 
 export interface AvatarPreview {

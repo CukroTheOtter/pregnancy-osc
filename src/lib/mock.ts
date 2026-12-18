@@ -7,7 +7,7 @@ import { newTimeline, progress } from "./timeline";
 import { chance, cycleMs, dayNow, graceMs, isEggs, isIncubating, MAX_BABIES, rollLitter } from "./fertility";
 import { groupMembers, isMyPartner, owner, pendingFor, pregnancyFor, pregnancyIdOf, samePartner } from "./scope";
 import { socketCounts, typeOf } from "./sps";
-import { FIXED } from "./params";
+import { FIXED, PARAM_BITS } from "./params";
 import { TEST_BUDDIES, isTestBuddy } from "./testbuddy";
 
 const KEY = "pregsys-mock-data";
@@ -762,9 +762,9 @@ export const mock = {
   async get_mapping(): Promise<MappingInfo> {
     if (!mapping) mapping = (await import("../../config/osc-parameters.json")).default as unknown as Mapping;
     const bits = (all: boolean) =>
-      Object.values(mapping!.parameters)
-        .filter((p) => p.name && p.synced && (all || !p.optional))
-        .reduce((s, p) => s + (p.type === "bool" ? 1 : 8), 0);
+      Object.entries(mapping!.parameters)
+        .filter(([, p]) => p.name && p.synced && (all || !p.optional))
+        .reduce((s, [k, p]) => s + (p.type === "bool" ? 1 : (PARAM_BITS[k] ?? 8)), 0);
     return { mapping: structuredClone(mapping), path: "config/osc-parameters.json (preview)", syncedBits: bits(false), syncedBitsAll: bits(true) };
   },
   async save_mapping({ mapping: m }: { mapping: Mapping }) {
@@ -772,7 +772,7 @@ export const mock = {
     const app = new Set(Object.values(m.parameters).flatMap((p) => [p.name, ...(p.aliases ?? [])]).filter(Boolean));
     const bad = m.sync.filter((s) => app.has(s.name)).map((s) => s.name);
     if (bad.length) throw new Error(`${bad.join(", ")} is an app parameter, so it can't be in Sync.`);
-    // Same locks as the app: built-in Sync entries stay (on/off, named), menu buttons keep their names.
+    // Same locks as the app: built-in Sync entries stay (on/off, named), app flags and menu buttons keep their names.
     const def = (await import("../../config/osc-parameters.json")).default as unknown as Mapping;
     def.sync.forEach((d, i) => {
       const row = m.sync.find((s) => s.role === d.role);

@@ -97,7 +97,7 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 
 1. In VRChat: Action Menu > Options > OSC > **Enabled**.
 2. Start the app. It finds VRChat automatically (OSCQuery) and shows **VRChat linked**.
-3. Your avatar needs a synced float for the belly. The default name is `Pregnancy/Stage`. If yours is different, change it in **Settings > OSC parameter names**. No code changes needed.
+3. Your avatar needs a float for the belly (7 bits). The default name is `Pregnancy/Stage`. If yours is different, change it in **Settings > Advanced > Parameter names**. No code changes needed.
 
 **Something not working?** See **[docs/troubleshooting.md](docs/troubleshooting.md)**.
 
@@ -105,7 +105,7 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 
 **Egg-laying sonas:** turn on 🥚 Eggs for an avatar to lay eggs that hatch later. See **[docs/eggs.md](docs/eggs.md)**.
 
-**Minimum:** one synced float (8 bits). **Everything:** 49 synced bits. The app-active flag and heartbeat are local and free.
+**Minimum:** one float, 7 bits. **Everything:** 27 bits. The app-active flag and heartbeat are local (0 bits). **Settings > Advanced > Parameters** shows the Bits to set on each one in your avatar's VRC Expression Parameters.
 
 ---
 
@@ -117,7 +117,7 @@ The manifest grants: network (OSC/OSCQuery), read-only access to the VRChat fold
 | VRChat starts | Links up, snaps the belly to the app's timeline. |
 | Avatar switch | Snaps the belly on the new avatar. |
 | Pregnancy paused | Lets go of the belly and extra size, so you can set them in-game. Kicks carry on (labor waits). |
-| Kicks | From week 16, strong from 24, big from 32. Avatars with `Pregnancy/KickRequest` (Pregnancy System 1.0.8 and later) get "how hard" and pick the kick themselves; older ones get the kick on `Pregnancy/FetalMovement`. See [the parameters](docs/osc-parameters.md). |
+| Kicks | From week 16, strong from 24, big from 32. The app sends 1 little, 2 strong, 3 big or 4 contraction to `Pregnancy/FetalMovement`, then 0. See [the parameters](docs/osc-parameters.md). |
 | Baby count | `Pregnancy/BabyCount` has the real count from the start of a pregnancy, so the avatar can use it early. The app keeps it a surprise until about week 12. |
 | Chatbox on (Settings) | Shows your own message in the chatbox when a pregnancy starts, pauses, resumes, stops, and more, then clears it. Can also always show your pregnancy status (and the other parent); by default not while your belly is hidden. |
 | Public instance (Settings > Safety) | By default the belly is hidden and labor waits in Public and Group Public instances (pick any instance types). Your own Hide Belly isn't changed, so it's back as you left it in the next instance. Home's **Show here** shows it anyway until you leave. |

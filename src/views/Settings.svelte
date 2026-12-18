@@ -15,7 +15,7 @@
   import { cycleMs, graceMs, termMs } from "../lib/fertility";
   import BabyOdds from "../components/BabyOdds.svelte";
   import { DEFAULT_PLUG_TYPES, HAPTICS_DISABLED, HOLE_TYPES, PLUG_TYPES, spsNewerText, spsTooNew } from "../lib/sps";
-  import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_ROLES, SYNC_ROLE_NAMES, SYNC_ROLE_TYPES, canKick, hasParam, syncLabel } from "../lib/params";
+  import { FEATURES, FIXED, PARAM_INFO, PARAM_ORDER, REQUIRED, SYNC_BITS, SYNC_ROLES, bitsLabel, SYNC_ROLE_NAMES, SYNC_ROLE_TYPES, hasParam, syncLabel } from "../lib/params";
   import { humanDuration, week as weekOf } from "../lib/timeline";
   import { pregnancyFor } from "../lib/scope";
   import type { FoundShocker, HapticSettings, InstanceKind, ShockerAccount, ShockerRole, ShockerView, ShockerLink, LaborStart, MappingInfo, ResetKind, SafetySettings, Settings, VrNotices, VrTarget } from "../lib/types";
@@ -428,17 +428,10 @@ It counts toward the limits (one a minute, 10 an hour).`,
     else timer = setTimeout(run, 400);
   }
 
-  let savedKicks = $state<unknown>(null);
-  const kicksChanged = $derived(!!mapInfo && JSON.stringify($state.snapshot(mapInfo.mapping.kicks)) !== JSON.stringify(savedKicks));
-  $effect(() => {
-    if (mapInfo && savedKicks === null) savedKicks = structuredClone($state.snapshot(mapInfo.mapping.kicks));
-  });
-
   const namesChanged = $derived(
     !!mapInfo &&
       (Object.entries(names).some(([k, v]) => (mapInfo!.mapping.parameters[k]?.name ?? "") !== v) ||
-        JSON.stringify(syncList) !== JSON.stringify(mapInfo.mapping.sync ?? []) ||
-        kicksChanged),
+        JSON.stringify(syncList) !== JSON.stringify(mapInfo.mapping.sync ?? [])),
   );
 
   /** App parameter names (current, backups, and per-avatar ones) that Sync must not use. */
@@ -497,7 +490,6 @@ It counts toward the limits (one a minute, 10 an hour).`,
     m.sync = rows.filter((x) => x.role || (x.name && x.name !== "Pregnancy/" && !seen.has(x.name) && seen.add(x.name)));
     try {
       await api.saveMapping(m);
-      savedKicks = null;
       await loadMapping();
       toast("Parameters saved", "The link to VRChat restarts with the new names.", "success");
     } catch (e) {
@@ -627,12 +619,14 @@ It counts toward the limits (one a minute, 10 an hour).`,
 
 {#snippet param(k: string, feature: string | null)}
   {@const def = mapInfo!.mapping.parameters[k]}
+  
   <div class="param">
     <div class="ptop">
-      <strong>{PARAM_INFO[k]?.label ?? k}</strong>
+      <strong>{FIXED.includes(k) ? "🔒 " : ""}{PARAM_INFO[k]?.label ?? k}</strong>
       {#if feature}<span class="muted small">for {feature}</span>{/if}
       <span class="grow"></span>
-      <span class="pill">{FIXED.includes(k) ? "fixed · " : ""}{def.type}{def.synced ? " · synced" : " · local"}</span>
+      <span class="pill">{def.type === "float" ? "float · unsigned" : def.type}</span>
+      <span class="pill" class:ok={def.synced}>{bitsLabel(k, def)}</span>
     </div>
     <span class="muted small">{PARAM_INFO[k]?.text ?? ""}</span>
     {#if FIXED.includes(k)}
@@ -976,7 +970,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
   <Section id="movement" title="💓 Kicks">
     {#snippet extra()}<span class="pill" class:ok={s.kicks} class:off={!s.kicks}>{s.kicks ? s.kickFrequency : "off"}</span>{/snippet}
     <Toggle bind:checked={s.kicks} label="Kicks" hint="The app sends kicks to your avatar from week 16, even in the tray (not while the belly is hidden)" onchange={() => commit()} />
-    {#if canKick(mapInfo?.mapping, worn) === false}{@render cantShow("kicks", "Fetal movement")}{/if}
+    {#if hasParam(mapInfo?.mapping, worn, "fetalMovement") === false}{@render cantShow("kicks", "FetalMovement")}{/if}
     {#if s.kicks}
       <div class="field">
         <strong>How often</strong>
@@ -1412,19 +1406,22 @@ It counts toward the limits (one a minute, 10 an hour).`,
     {#snippet extra()}{#if mapInfo}<span class="pill">{mapInfo.syncedBitsAll} synced bits</span>{/if}{/snippet}
     <p class="muted small">Only needed if your avatar uses its own parameter names, or you want other parameters to follow you between avatars.</p>
 
-
     <div class="out on">
-    <strong class="out-title">📋 Parameter names</strong>
-    <p class="muted small">What the app drives or reads on your avatar. Leave a name empty to turn one off. If one avatar uses different names, set them on its page under Avatars.</p>
+    <strong class="out-title">📋 Parameters</strong>
+    <p class="muted small">What the app sends to and reads from your avatar. 🔒 names are fixed. Leave any other name empty to turn it off. If one avatar uses different names, set them on its page under Avatars.</p>
     {#if mapInfo}
-      <strong>✅ Required</strong>
-      <p class="muted small">The app can't work on an avatar without these.</p>
+      <p class="small"><strong>{mapInfo.syncedBits} bits</strong> for just the belly, <strong>{mapInfo.syncedBitsAll}</strong> with everything on. VRChat allows 256.</p>
+      <details class="details">
+        <summary>How do I set the bits?</summary>
+        <p class="muted small">In your avatar's <strong>VRC Expression Parameters</strong>, tick <strong>Show Advanced Options</strong> and set <strong>Bits</strong> on each parameter as shown below. Floats are unsigned. Leave "local" ones unsynced. Bits under 8 need VRChat SDK 3.10.6 or newer; on older SDKs ints and floats use 8.</p>
+      </details>
+      <strong>✅ Needed</strong>
       <div class="params">
         {#each REQUIRED.filter((k) => mapInfo!.mapping.parameters[k]) as k}{@render param(k, null)}{/each}
       </div>
       <details class="details">
       <summary>✨ Features (optional)</summary>
-      <p class="muted small">Optional. Each one turns something on; without it, that feature just doesn't show. The menu buttons are made for this app, so their names are fixed.</p>
+      <p class="muted small">Each one turns something on. Without it, that feature just doesn't show.</p>
       <div class="params">
         {#each FEATURES as f}
           {#each f.keys.filter((k) => mapInfo!.mapping.parameters[k]) as k}{@render param(k, PARAM_INFO[k]?.label === f.label ? null : f.label)}{/each}
@@ -1432,6 +1429,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
       </div>
       </details>
     {/if}
+    <span class="hint">Every parameter and its values: <button class="link-inline" onclick={() => api.openNoteLink("https://github.com/CukroTheOtter/pregnancy-osc/blob/main/docs/osc-parameters.md").catch(errorToast)}>docs/osc-parameters.md</button></span>
     </div>
 
     <div class="out on">
@@ -1442,7 +1440,7 @@ It counts toward the limits (one a minute, 10 an hour).`,
         {@const why = clash(row)}
         <div class="syncrow" class:bad={!!why}>
           {#if row.role}
-            <span class="builtin"><strong>{SYNC_ROLES[row.role]}</strong> <span class="pill">built-in · {SYNC_ROLE_TYPES[row.role]}</span></span>
+            <span class="builtin"><strong>{SYNC_ROLES[row.role]}</strong> <span class="pill">built-in · {SYNC_ROLE_TYPES[row.role]}</span> <span class="pill ok">{SYNC_BITS[row.role]} bit{SYNC_BITS[row.role] === 1 ? "" : "s"}</span></span>
             <input class="grow" bind:value={row.name} placeholder={SYNC_ROLE_NAMES[row.role]} aria-label="{SYNC_ROLES[row.role]} parameter name" />
           {:else}
             <input class="grow" bind:value={row.name} placeholder="Pregnancy/Something" aria-label="Parameter name" />
@@ -1476,18 +1474,6 @@ It counts toward the limits (one a minute, 10 an hour).`,
     </div>
 
     {#if mapInfo}
-      <details class="out details">
-      <summary class="out-title">💓 Kick values</summary>
-      <p class="muted small">Sent to Fetal movement. The SDK plays a different kick for 1, 2 and 3, and goes back to 0 after the hold time. During labor, the contraction value is held for 30 s instead. If your avatar also makes its own random kicks, have its kick layer pause while <code>Pregnancy/AppActive</code> is on. Avatars with Kick request (newer SDKs) get 1 to 4 there instead and pick the kick themselves, so these don't apply.</p>
-      <div class="kickvals">
-        <label class="field">Little<input type="number" bind:value={mapInfo.mapping.kicks.weak} /></label>
-        <label class="field">Strong<input type="number" bind:value={mapInfo.mapping.kicks.strong} /></label>
-        <label class="field">Big<input type="number" bind:value={mapInfo.mapping.kicks.extreme} /></label>
-        <label class="field">Hold (ms)<input type="number" min="100" step="100" bind:value={mapInfo.mapping.kicks.holdMs} /></label>
-        <label class="field">Contraction<input type="number" bind:value={mapInfo.mapping.kicks.contraction} /></label>
-      </div>
-      </details>
-
       <div class="row">
         {#if namesChanged}<button onclick={saveNames} disabled={anyClash}>Save changes</button>{/if}
         <span class="grow"></span>
@@ -1716,15 +1702,6 @@ It counts toward the limits (one a minute, 10 an hour).`,
   .custom.on {
     border-color: var(--accent);
   }
-  .kickvals {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .kickvals input {
-    width: 100%;
-  }
   code {
     background: var(--bg-3);
     padding: 1px 6px;
@@ -1794,7 +1771,6 @@ It counts toward the limits (one a minute, 10 an hour).`,
   .out:not(.on) { padding-bottom: 4px; }
   .step { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
   .out-title { padding-top: 8px; }
-  .out > summary.out-title { color: var(--text); font-size: 1rem; padding-bottom: 4px; }
   .out span.hint { font-weight: 400; color: var(--muted); font-size: 0.8rem; }
   .out details { display: grid; gap: 4px; }
   .shocker { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }

@@ -38,7 +38,7 @@ Everyone you've been with, with fun stats: WooHoos, times pregnant by them, kids
 ## Avatar parameters
 Everything uses the `Pregnancy/` prefix (old names still work as backups). Full list: [osc-parameters.md](osc-parameters.md).
 
-- **App parameters** (the app drives or reads them): `Pregnancy/Stage`, `Pregnancy/BellyExtra`, `Pregnancy/AppActive`, `Pregnancy/AppHeartbeat`, `Pregnancy/FertileLevel`, `Pregnancy/Waiting`, `Pregnancy/BabyCount`, `Pregnancy/FetalMovement`, `Pregnancy/KickRequest`, `Pregnancy/Labor`.
+- **App parameters** (the app drives or reads them): `Pregnancy/Stage`, `Pregnancy/BellyExtra`, `Pregnancy/AppActive`, `Pregnancy/AppHeartbeat`, `Pregnancy/FertileLevel`, `Pregnancy/Waiting`, `Pregnancy/BabyCount`, `Pregnancy/FetalMovement` (kicks 1-3, contraction 4), `Pregnancy/Labor`.
 - **Sync** (follow you onto every avatar, anyone can add): starts with `Pregnancy/HideBelly`, `Pregnancy/FetalSounds`, `Pregnancy/Visibility` (Who Sees It). App parameters can't be added here.
 - SPS socket params (read): for detecting WooHoos (names found on the avatar).
 

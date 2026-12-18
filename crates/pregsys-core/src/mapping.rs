@@ -99,41 +99,26 @@ impl SyncRole {
     }
 }
 
-/// Values sent to the FetalMovement parameter for each kick strength, and
-/// how long before it goes back to 0. The SDK's kick layer plays 1, 2 or 3.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct KickValues {
-    pub weak: i32,
-    pub strong: i32,
-    pub extreme: i32,
-    pub hold_ms: i64,
-    /// Sent for each contraction during labor (held for 30 s).
-    pub contraction: i32,
-}
+/// What is sent to FetalMovement: 1 little, 2 strong, 3 big (back to 0 after
+/// `KICK_HOLD_MS`) and 4 for a contraction (held for 30 s). Fixed: the SDK's
+/// kick layer only understands these.
+pub const KICK_HOLD_MS: i64 = 1500;
+pub const CONTRACTION_CODE: i32 = 4;
 
-impl Default for KickValues {
-    fn default() -> Self {
-        Self { weak: 1, strong: 2, extreme: 3, hold_ms: 1500, contraction: 4 }
-    }
-}
-
-impl KickValues {
-    pub fn value(&self, s: crate::movement::KickStrength) -> i32 {
-        match s {
-            crate::movement::KickStrength::Weak => self.weak,
-            crate::movement::KickStrength::Strong => self.strong,
-            crate::movement::KickStrength::Extreme => self.extreme,
-        }
+pub fn kick_code(s: crate::movement::KickStrength) -> i32 {
+    match s {
+        crate::movement::KickStrength::Weak => 1,
+        crate::movement::KickStrength::Strong => 2,
+        crate::movement::KickStrength::Extreme => 3,
     }
 }
 
 /// Current version of the parameter file layout.
-pub const MAPPING_VERSION: u32 = 8;
+pub const MAPPING_VERSION: u32 = 9;
 
-/// The app's own menu buttons: made for this app by the SDK, so their names
-/// are fixed (no renaming, no per-avatar names).
-pub const FIXED_KEYS: [&str; 3] = ["controlStart", "controlPause", "controlStop"];
+/// The app's own flags and menu buttons: made for this app by the SDK, so their
+/// names are fixed (no renaming, no per-avatar names).
+pub const FIXED_KEYS: [&str; 5] = ["appActive", "appHeartbeat", "controlStart", "controlPause", "controlStop"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,9 +134,6 @@ pub struct Mapping {
     /// Parameters that follow you onto every avatar.
     #[serde(default)]
     pub sync: Vec<SyncParam>,
-    /// FetalMovement values per kick strength.
-    #[serde(default)]
-    pub kicks: KickValues,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -183,8 +165,8 @@ impl Mapping {
         Ok(m)
     }
 
-    /// What can't be changed: the built-in Sync entries stay, and the menu
-    /// buttons keep their names.
+    /// What can't be changed: the built-in Sync entries stay, and the app flags
+    /// and menu buttons keep their names.
     pub fn apply_locks(&mut self) {
         self.ensure_builtin_sync();
         let defaults = Mapping::default();
@@ -285,15 +267,14 @@ impl Mapping {
         for key in ["hideBelly", "fetalSounds", "progressionSpeed", "eggMode", "species", "revealPulse", "kick", "overdue"] {
             self.parameters.remove(key);
         }
+        // v8 -> v9: KickRequest is gone (kicks always go to FetalMovement as 1-4).
+        self.parameters.remove("kickRequest");
         // v7 -> v8: overdue grows over 15% of the term (eased), not 5%. A value the user changed is kept.
         if self.version < 8 && self.overdue.max_overdue_fraction == 0.05 {
             self.overdue.max_overdue_fraction = defaults.overdue.max_overdue_fraction;
         }
-        // v6 -> v7: labor (`labor`, added by fill_missing) and the contraction code (defaults to 4).
-        // v4 -> v5: the SDK's kick layer plays kick codes 1 / 2 / 3. Values the user changed are kept.
-        if (self.kicks.weak, self.kicks.strong, self.kicks.extreme) == (25, 60, 90) {
-            self.kicks = KickValues { hold_ms: self.kicks.hold_ms, contraction: self.kicks.contraction, ..KickValues::default() };
-        }
+        // v6 -> v7: labor (`labor`, added by fill_missing).
+        // Older files may have a `kicks` section (custom Kick values): ignored, the codes are fixed now.
         self.version = MAPPING_VERSION;
     }
 
@@ -354,16 +335,29 @@ impl Mapping {
             .map(|(k, _)| k.as_str())
     }
 
-    /// Synced bits used by the enabled parameters (bool = 1, int/float = 8).
+    /// Synced bits used by the enabled parameters, at the widths the Preg Sys SDK 1.0.8 sets
+    /// (VRChat SDK 3.10.6+).
     pub fn synced_bits(&self, include_optional: bool) -> u32 {
         self.parameters
-            .values()
-            .filter(|p| !p.name.is_empty() && p.synced && (include_optional || !p.optional))
-            .map(|p| match p.kind {
+            .iter()
+            .filter(|(_, p)| !p.name.is_empty() && p.synced && (include_optional || !p.optional))
+            .map(|(k, p)| match p.kind {
                 ParamType::Bool => 1,
-                _ => 8,
+                _ => recommended_bits(k),
             })
             .sum()
+    }
+}
+
+/// The bits the Preg Sys SDK 1.0.8 gives a synced int or float (VRChat SDK 3.10.6+ lets them
+/// use fewer than 8). Keep in step with `PARAM_BITS` in `src/lib/params.ts`.
+pub fn recommended_bits(key: &str) -> u32 {
+    match key {
+        "stage" | "bellyExtra" => 7,
+        "fertileLevel" => 2,
+        "babyCount" => 4,
+        "fetalMovement" | "labor" => 3,
+        _ => 8,
     }
 }
 
@@ -423,10 +417,9 @@ mod tests {
     #[test]
     fn bit_budget() {
         let m = Mapping::default();
-        // stage 8
-        assert_eq!(m.synced_bits(false), 8);
-        // + bellyExtra 8 + babyCount 8 + fertileLevel 8 + waiting 1 + fetalMovement 8 + labor 8
-        assert_eq!(m.synced_bits(true), 49);
+        // stage 7, + bellyExtra 7, fertileLevel 2, waiting 1, babyCount 4, fetalMovement 3, labor 3
+        assert_eq!(m.synced_bits(false), 7);
+        assert_eq!(m.synced_bits(true), 27);
     }
 
     #[test]
@@ -466,7 +459,7 @@ mod tests {
     #[test]
     fn v2_active_becomes_app_active() {
         let json = DEFAULT_MAPPING_JSON
-            .replace(r#""version": 8"#, r#""version": 2"#)
+            .replace(r#""version": 9"#, r#""version": 2"#)
             .replace(r#""name": "Pregnancy/AppActive""#, r#""name": "Pregnancy/Active""#)
             .replace(r#""name": "Pregnancy/AppHeartbeat""#, r#""name": "Pregnancy/Heartbeat""#);
         let m = Mapping::from_json(&json).unwrap();
@@ -476,21 +469,20 @@ mod tests {
     }
 
     #[test]
-    fn old_kick_values_become_codes() {
-        let old = DEFAULT_MAPPING_JSON
-            .replace(r#""version": 8"#, r#""version": 4"#)
-            .replace(r#""weak": 1"#, r#""weak": 25"#)
-            .replace(r#""strong": 2"#, r#""strong": 60"#)
-            .replace(r#""extreme": 3"#, r#""extreme": 90"#);
-        let m = Mapping::from_json(&old).unwrap();
-        assert_eq!((m.kicks.weak, m.kicks.strong, m.kicks.extreme), (1, 2, 3));
-        let mine = old.replace(r#""weak": 25"#, r#""weak": 10"#);
-        assert_eq!(Mapping::from_json(&mine).unwrap().kicks.weak, 10, "user's own values are kept");
+    fn an_old_kicks_section_is_ignored() {
+        let old = DEFAULT_MAPPING_JSON.replace(r#""version": 9"#, r#""version": 8"#).replacen(
+            "\n  \"sync\"",
+            r#""kicks": {"weak": 10, "strong": 20, "extreme": 30, "holdMs": 900, "contraction": 5},
+  "sync""#,
+            1,
+        );
+        assert!(old.contains(r#""weak": 10"#));
+        assert!(Mapping::from_json(&old).is_ok());
     }
 
     #[test]
     fn overdue_becomes_extra_size() {
-        let old = DEFAULT_MAPPING_JSON.replace(r#""version": 8"#, r#""version": 5"#).replace(
+        let old = DEFAULT_MAPPING_JSON.replace(r#""version": 9"#, r#""version": 5"#).replace(
             r#""bellyExtra": {"#,
             r#""overdue": {"name": "Pregnancy/Overdue", "type": "bool", "synced": true}, "bellyExtra": {"#,
         );
@@ -534,5 +526,28 @@ mod tests {
         let json = DEFAULT_MAPPING_JSON.replace("Pregnancy/Control/Start", "Mine/Start");
         let m = Mapping::from_json(&json).unwrap();
         assert_eq!(m.get("controlStart").unwrap().name, "Pregnancy/Control/Start");
+    }
+
+    #[test]
+    fn app_flags_keep_their_names() {
+        let json = DEFAULT_MAPPING_JSON.replace("Pregnancy/AppActive", "Mine/On").replace("Pregnancy/AppHeartbeat", "");
+        let m = Mapping::from_json(&json).unwrap();
+        assert_eq!(m.get("appActive").unwrap().name, "Pregnancy/AppActive");
+        assert_eq!(m.get("appHeartbeat").unwrap().name, "Pregnancy/AppHeartbeat");
+    }
+
+    #[test]
+    fn an_old_file_with_kick_request_still_loads() {
+        let old = DEFAULT_MAPPING_JSON.replace(r#""version": 9"#, r#""version": 8"#).replace(
+            r#""labor": {"#,
+            r#""kickRequest": {"name": "Pregnancy/KickRequest", "type": "int", "synced": false, "optional": true},
+    "labor": {"#,
+        );
+        assert!(old.contains("Pregnancy/KickRequest"));
+        let m = Mapping::from_json(&old).unwrap();
+        assert!(m.get("kickRequest").is_none(), "dropped");
+        assert!(m.key_for_name("Pregnancy/KickRequest").is_none(), "no longer an app name");
+        assert_eq!(m.get("fetalMovement").unwrap().name, "Pregnancy/FetalMovement");
+        assert_eq!(m.version, MAPPING_VERSION);
     }
 }

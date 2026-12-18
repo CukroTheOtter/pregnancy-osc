@@ -10,55 +10,37 @@ The app never hardcodes parameter names. Every name lives in the mapping file **
 
 ---
 
-## What each parameter does
+## Parameters
 
-The short version. Details, sync costs and edge cases are further down.
+Every parameter uses the **`Pregnancy/`** prefix. Set each synced one to the **Bits** below in your avatar's **VRC Expression Parameters** (tick **Show Advanced Options**). Floats are unsigned. **0 (local)** means leave it unsynced. Bits under 8 need VRChat SDK 3.10.6 or newer; on older SDKs, synced ints and floats use 8.
 
-**Who sets it:** *App* = the app writes it, your avatar reacts. *Avatar* = you press it in your avatar's menu, the app reacts. *Both* = you set it in-game, the app remembers it.
+| Parameter | Type | Bits | What it does |
+|---|---|---|---|
+| `Pregnancy/Stage` | float | 7 | **Belly size**, 0 flat to 1 full term. The only one an avatar must have for the belly to work. |
+| `Pregnancy/BellyExtra` | float | 7 | **Extra size** on top of full term, 0 to 1 (twins and more, overdue). See [Extra size](#extra-size). |
+| `Pregnancy/HideBelly` | bool | 1 | Hides the belly. The app remembers it across avatars. |
+| `Pregnancy/Visibility` | int | 2 | **Who sees the belly:** 0 everyone, 1 friends only, 2 only me. The app only remembers it. |
+| `Pregnancy/FetalSounds` | bool | 1 | Belly sounds on or off. The app remembers it. |
+| `Pregnancy/FetalMovement` | int | 3 | **Kicks:** 0 none, 1 little, 2 strong, 3 big, 4 contraction. Little, strong and big go back to 0 after 1.5 s; a contraction after 30 s. Kicks start at week 16, strong from 24, big from 32. |
+| `Pregnancy/Labor` | int | 3 | **Labor:** 0 none, 1 early labor, 2 water broke, 3 pushing, 4 born. See [Labor and birth](#labor-and-birth). Eggs ([eggs.md](eggs.md)): 1, 3 (laying), 4 (laid), never 2. |
+| `Pregnancy/BabyCount` | int | 4 | **How many babies**, from the start of the pregnancy. 0 when not pregnant. |
+| `Pregnancy/FertileLevel` | int | 2 | **How fertile you are:** 0 low, 1 medium, 2 high, 3 peak. 0 while pregnant or waiting. |
+| `Pregnancy/Waiting` | bool | 1 | On while waiting to find out after a WooHoo. |
+| `Pregnancy/AppActive` | bool | 0 (local) | On while the app is running. |
+| `Pregnancy/AppHeartbeat` | bool | 0 (local) | Flips every second while the app is running. |
+| `Pregnancy/Control/Start`, `Pause`, `Stop` | bool | 0 (local) | **Menu buttons** the app listens to. Start begins a pregnancy (held 2 s from week 37: starts labor), Pause pauses or resumes, Stop (held 2 s) ends it as if it never happened. |
 
-### Belly
+**Totals:** just the belly is 7 bits. Everything on is 27 bits, plus 4 for Hide Belly, Who Sees It and Fetal Sounds. VRChat allows 256. Settings > Advanced > Parameters in the app shows the same list.
+
+- **Required:** `Stage`, `AppActive` and `AppHeartbeat`. Everything else is optional: without it, that feature just doesn't show.
+- **Names:** `AppActive`, `AppHeartbeat` and the menu buttons have fixed names. Rename any other one in Settings > Advanced (or per avatar under Avatars), or set a name to empty to turn it off. Older names (`Pregnancy/Active`, `Pregnancy/Heartbeat`, `PregnancyOSC/...`) still work as backups.
+- **If your avatar has its own counter or random kicks,** only run them while `AppActive` is off, so the app is in charge while it runs. If `AppHeartbeat` stops flipping for 5 s, the app has closed: turn `AppActive` off yourself.
+
+### Read only: WooHoo detection (not app parameters)
 
 | Parameter | Type | Who sets it | What it does |
 |---|---|---|---|
-| `Pregnancy/Stage` | float, synced | App | **The belly size.** 0 = flat, 1 = full term. The app works it out from how far along you are and sends it about once a second. This is the only one your avatar must have. |
-| `Pregnancy/BellyExtra` | float, synced | App | **Extra size on top of full term**, 0 to 1, for the SDK's Bigger Belly. Bigger for twins and more (twins 0.35, triplets 0.6, quads 0.8; with litters, by how many over the usual size), then growing slowly after the due date. See [Extra size](#extra-size). |
-| `Pregnancy/HideBelly` | bool, synced | Both | **Hides the belly.** You toggle it in-game; the app remembers it and puts it back on every avatar you switch to, so the belly never pops up while a new avatar loads. |
-| `Pregnancy/Visibility` | int, synced | You | **Who Sees It** (SDK 1.0.8): 0 everyone, 1 friends only, 2 only me. You set it in the avatar's menu; the app only remembers it and puts it back on every avatar you switch to. |
-
-### App link (local, free)
-
-| Parameter | Type | Who sets it | What it does |
-|---|---|---|---|
-| `Pregnancy/AppActive` | bool, local | App | **"The app is running."** On while the app is open, off when it closes. Tells the avatar to pause its own timer, random kicks and fertility, so the app is in charge. |
-| `Pregnancy/AppHeartbeat` | bool, local | App | **"Still here."** Flips every second. If it stops flipping for 5 s (the app crashed), the avatar turns `AppActive` off itself and goes back to running on its own. |
-
-### Buttons in the avatar's menu (local, free)
-
-Found in the avatar's Settings > App Controls menu. These names can't be changed.
-
-| Parameter | Type | Who sets it | What it does |
-|---|---|---|---|
-| `Pregnancy/Control/Start` | bool, local | Avatar | **Start** a pregnancy with the length saved in the app. From week 37, **hold 2 s** to start labor. |
-| `Pregnancy/Control/Pause` | bool, local | Avatar | **Pause**, or resume if paused. |
-| `Pregnancy/Control/Stop` | bool, local | Avatar | **Stop** the pregnancy. Hold for 2 s. Removes it as if it never happened (journal, keepsakes and the achievements only it earned go; its WooHoo stays as a try that didn't take). |
-
-### Fertility, babies and kicks (all optional)
-
-| Parameter | Type | Who sets it | What it does |
-|---|---|---|---|
-| `Pregnancy/FertileLevel` | int, synced | App | **How fertile you are right now.** 0 low, 1 medium, 2 high, 3 peak, from the cycle or the set hours (Settings > Fertility). Always 0 while pregnant or waiting. Use it for a fertility indicator. |
-| `Pregnancy/Waiting` | bool, synced | App | **"Waiting to find out."** On during the grace period after a WooHoo, before the app reveals whether it took. |
-| `Pregnancy/BabyCount` | int, synced | App | **How many babies.** The real count for the whole pregnancy (1 and up), even before the app shows it at week 12. 0 when not pregnant. |
-| `Pregnancy/KickRequest` | int, local | App | **How hard to kick** (SDK 1.0.8 and later). 1 little, 2 strong, 3 big, **4 a contraction**, then back to 0 after 1.5 s (a contraction: 30 s). The avatar picks the kick itself and puts it on `FetalMovement`. Kicks start at week 16, strong from 24, big from 32. |
-| `Pregnancy/FetalMovement` | int, synced | App or avatar | **The kick everyone sees.** With `KickRequest`, the avatar sets it and the app leaves it alone. Avatars without `KickRequest`: the app sends 1 little, 2 strong, 3 big (editable in Settings > Advanced), then back to 0 after 1.5 s, and during labor **4 = a contraction**, held 30 s. |
-| `Pregnancy/Labor` | int, synced | App | **Labor.** 0 none, 1 early labor, 2 water broken, 3 pushing, 4 born (while the belly goes down, about 10 s). Use the change to 2 for the water breaking. Eggs ([eggs.md](eggs.md)): 1, 3 (laying), 4 (laid), never 2. |
-| `Pregnancy/FetalSounds` | bool, synced | Both | **Heartbeat / womb sounds on or off.** You toggle it in-game; the app keeps it the same on every avatar. |
-
-### Read only: WooHoo detection
-
-| Parameter | Type | Who sets it | What it does |
-|---|---|---|---|
-| `OGB/Orf/<socket>/...` | float, local | VRChat (SPS) | **How deep another player is in a socket.** The app watches these to notice a WooHoo. Made by VRCFury SPS sockets with haptics on. See [SPS sockets](#2c-sps-sockets-read-only-for-detecting-woohoos). |
+| `OGB/Orf/<socket>/...` | float, local | VRChat (SPS) | **How deep another player is in a socket.** The app watches these to notice a WooHoo. Made by VRCFury SPS sockets with haptics on. See [SPS sockets](#2b-sps-sockets-read-only-for-detecting-woohoos). |
 | `OGB/Socket/<socket>/...` | float/bool, local | VRChat (SPS3) | The same for avatars built with SPS3 (VRCFury 1.1442 and later): how far another player's plug tip is, and the plug's length. |
 | `OGB_ENABLED`, `OGB/Enabled` | bool, local | App | Turns those socket values on (VRCFury keeps them at 0 until an app asks). |
 | `OGB/HapticsDisabled` | bool, local | VRChat (SPS3) | There when VRCFury's haptics were off at upload: no socket values, so no WooHoo detection on that avatar. |
@@ -78,46 +60,9 @@ Turn on OSC in VRChat: Action Menu > Options > OSC > **Enabled**.
 
 ---
 
-## 2. Parameters
+## 2. What the app remembers and reads
 
-Every parameter uses the **`Pregnancy/`** prefix. VRChat's limit is 256 synced bits. A synced bool costs 1 bit and a local parameter costs nothing.
-
-**Bits (VRChat SDK 3.10.6 and later):** synced ints and floats can use fewer than 8 bits. In the avatar's **VRC Expression Parameters**, tick **Show Advanced Options** on the parameter, then set **Bits** and **Representation**. The **Bits** column below is what we recommend. The Preg Sys SDK (1.0.8 and later) already sets these values. On older SDKs every synced int and float costs 8 bits, the number in brackets. The OSC addresses and value types stay the same. Unsigned floats run from 0 to 1, in steps of 1/(2^bits − 2): 1/126 at 7 bits. Signed 8-bit floats step by 1/127.
-
-### 2a. App parameters
-
-What the app drives or reads. Rename them in **Settings > Advanced** (or per avatar under **Avatars**); set a name to empty to turn one off.
-
-| Name | Type | Synced | Bits | What it does |
-|---|---|---|---|---|
-| `Pregnancy/Stage` | float | yes | 7, unsigned (8) | **Belly size**, 0 to 1. Written by the app. **Required.** |
-| `Pregnancy/BellyExtra` | float | yes | 7, unsigned (8) | Optional. **Extra size**, 0 to 1, for the SDK's Bigger Belly (`Belly_Bigger` × Stage). Bigger for twins and more, then growing slowly after the due date; each can be turned off under Settings > Belly. See [Extra size](#extra-size). |
-| `Pregnancy/AppActive` | bool | **no** | 0 | True while the app runs. False on exit. **Required.** |
-| `Pregnancy/AppHeartbeat` | bool | **no** | 0 | Flips every second while the app runs. **Required.** |
-| `Pregnancy/Control/Start` | bool | **no** | 0 | Optional, name fixed (Start, Pause and Stop are made for this app, so they can't be renamed or given per-avatar names). Read. Button in the avatar's Settings > App Controls menu: starts a pregnancy with the saved length. Held for 2 seconds from week 37: starts labor. |
-| `Pregnancy/Control/Pause` | bool | **no** | 0 | Read. Button: pauses, or resumes if paused. |
-| `Pregnancy/Control/Stop` | bool | **no** | 0 | Read. Button: held for 2 seconds, stops the pregnancy (removed as if it never happened). |
-| `Pregnancy/FertileLevel` | int | yes | 2, values 0–3 (8) | Optional. 0 low, 1 medium, 2 high, 3 peak. 0 while pregnant or waiting. |
-| `Pregnancy/Waiting` | bool | yes | 1 | Optional. True during the grace period after a WooHoo. |
-| `Pregnancy/BabyCount` | int | yes | 4, values 0–15 (8) | Optional. How many babies, from the start of the pregnancy (before the app reveals it at week 12 too). 0 when not pregnant. |
-| `Pregnancy/Labor` | int | yes | 3, values 0–7 (8) | Optional. **Labor phase:** 0 none, 1 early (contractions getting closer), 2 the water broke, 3 pushing, 4 born (held while the belly goes down over about 10 s, then 0). See [Labor and birth](#labor-and-birth). |
-| `Pregnancy/KickRequest` | int | **no** | 0 | Optional, not saved. **How hard:** 1 little, 2 strong, 3 big, 4 a contraction, then back to 0 after 1.5 s (a contraction: 30 s). Fixed codes (Kick values don't apply). The avatar picks a kick of that strength and syncs it on `FetalMovement`. When the avatar has it, the app never writes `FetalMovement`. |
-| `Pregnancy/FetalMovement` | int | yes | 4, values 0–15 (8). Custom kick values above 15 need 8. | Optional. **The kick everyone sees.** With `KickRequest`, the avatar sets it. Without it (older SDKs, other avatars), the app sets it to the little / strong / big kick code (default 1 / 2 / 3, editable under Settings > Advanced > Kick values), then back to 0 after 1.5 s. The SDK's kick layer plays a different kick for each code, and only rolls its own kicks while `Pregnancy/AppActive` is off. Kicks start at week 16; strong from 24, big from 32. An avatar with either one can kick. |
-
-Older names still work as backups: `Pregnancy/Active`, `Pregnancy/Heartbeat` and the `PregnancyOSC/...` names. Parameter files from earlier versions are upgraded to the new names automatically (names you changed yourself are kept).
-
-**App is running + Heartbeat (optional, only if your avatar has its own counter):**
-1. Add `Pregnancy/AppActive` and `Pregnancy/AppHeartbeat` to the expression parameters: bool, **not synced**, **not saved**, default false.
-2. In the counter's animator layer, only let it run when `AppActive` is false.
-3. Add a small local-only watchdog layer: "Beat A" (`AppHeartbeat` true) and "Beat B" (false), each switching to the other on change. From each, a transition with exit time 5 s goes to "Timeout", which has a local parameter driver setting `AppActive = false`.
-
-If your avatar makes its own random kicks, have its kick layer pause while `AppActive` is on too, so only the app's kicks play.
-
-**Kicks on your own avatar:** the simple way is `FetalMovement` alone (synced int): play a kick for 1, 2 and 3, and a contraction for 4. To pick the kick on the avatar instead, add `KickRequest` too (int, **not synced**, **not saved**): a local-only layer turns each request (1–4, "how hard") into the kick to play and writes it to `FetalMovement` ("the kick everyone sees"), then clears it when the request goes back to 0.
-
-**Without these, everything still works.** The app writes the belly about once a second, which overwrites anything the avatar's counter adds in between.
-
-### 2b. Sync
+### 2a. Sync
 
 Parameters that **follow you onto every avatar**. The app remembers the last value it sees in-game and sends it again whenever you switch avatars (after giving the new avatar about 3 seconds to load, again when it has loaded, and again at 10 seconds). Values the new avatar reports (its own saved values) are never remembered: VRChat reports them as it loads, a moment BEFORE it says the avatar changed. From the log's "Switching" line (written when the switch starts) until 1.5 s after the new avatar's parameters show up over OSCQuery, reported values are ignored, however long loading takes (30 s cap if they never show up). Other changes are held for "Wait before remembering a change" (Settings > Advanced > Sync, default 2 s) and dropped if the avatar changes in that time (the backup when log reading is off). A saved Hide Belly that's on is sent every 0.5 s from the "Switching" line (or the avatar change) until 1.5 s after the new avatar loads, so its belly isn't seen while it loads. When it's off but the app sets the belly (a pregnancy that isn't paused, waiting to find out, or a belly left from an ended one), Hide Belly = true is sent the same way, then your saved value (off if never set) right after the belly's size, so it never shows at the avatar's own saved size first. Avatars the app leaves alone aren't hidden. Values can also be set in the app (Settings > Follow you, or **Show** on Home's hidden-belly note): saved and sent right away, replacing any in-game change still waiting. **Safety** (Settings > Safety, from the log's instance type: Public, Friends+, Invite, Group Public, ...; default Public and Group Public) sends Hide Belly = true in those instances without saving it, also every 0.5 s from an avatar change until it has loaded. Hide Belly reported there isn't saved; turning it off in-game shows the belly in this instance (like Home's **Show here**) and turns the saved Hide Belly off. Leaving sends the saved value again (off if never set). Add, rename or remove them in **Settings > Advanced > Follow you (Sync)**.
 
@@ -129,9 +74,9 @@ Parameters that **follow you onto every avatar**. The app remembers the last val
 
 The built-in entries are always there and keep their type (bool, or int for Visibility): rename them if an avatar uses other names, but they can't be removed (one missing from the file comes back on load). The app finds them by their `role`, not their name, so a renamed Hide Belly keeps its special handling. Older files without roles: the entry with the default name, or one of the right type ending in `HideBelly` / `FetalSounds` / `Visibility`, gets the role.
 
-Anything else can go here (any name, as bool, int or float) **except app parameters**: their names, backup names and per-avatar names are blocked, because the app already controls them. Sync entries don't count toward the app's bits; they're parameters your avatar already has.
+Anything else can go here (any name, as bool, int or float) **except app parameters**: their names, backup names and per-avatar names are blocked, because the app already controls them. Sync entries are parameters your avatar already has.
 
-### 2c. SPS sockets (read only, for detecting WooHoos)
+### 2b. SPS sockets (read only, for detecting WooHoos)
 
 VRCFury SPS sockets with haptics on expose `OGB/Orf/<socket>/<channel>` floats (the same ones OSC Goes Brrr reads). The app finds them on the avatar you're wearing and asks VRChat to send them.
 
@@ -156,20 +101,7 @@ VRCFury SPS sockets with haptics on expose `OGB/Orf/<socket>/<channel>` floats (
 
 These are local parameters on the avatar, so they cost no synced bits.
 
-### 2d. Budget
-
-| Set | Synced bits (SDK 3.10.6+) | Older SDKs |
-|---|---|---|
-| Belly only (minimum) | 7 | 8 |
-| Belly + Extra size | 14 | 16 |
-| App is running + Heartbeat | 0 (local) | 0 (local) |
-| Fertility, babies and kicks (optional) | +11 | +25 |
-| Labor (optional) | +3 | +8 |
-| **All app parameters** | **28** | **49** |
-
-The Preg Sys SDK 1.0.8's own synced parameters, with every feature on, use 22 bits: Stage 7, BellyExtra 7, HideBelly 1, Visibility 2 (Who Sees It: 0 everyone, 1 friends, 2 only me; the app only keeps it, see Sync), FetalMovement 4 (it uses kicks 1–9), FetalSounds 1.
-
-### 2e. Sent to OGB (Feel it), not to VRChat
+### 2c. Sent to OGB (Feel it), not to VRChat
 
 With **Settings > Feel it > Toys (OGB)** on, the app sends these straight to OscGoesBrrr's OSC port (found over OSCQuery: OGB advertises itself as `OGB`, and its `?HOST_INFO` has the port). They are **not** avatar parameters: nothing goes on the avatar, nothing is synced, and VRChat never sees them. In OGB, on a toy, click **Link To... > VRC Avatar Parameter** and type the name. Step by step: [feel-it.md](feel-it.md#toys-ogb).
 
@@ -198,7 +130,7 @@ Each buzz is held at least 400 ms (OGB reads on its own clock). OGB forgets ever
 | Chatbox (Settings > Chatbox, off by default) | Shows a message per event (started, paused, resumed, stopped, born, WooHoo, not pregnant, achievement) with `/chatbox/input`, at most one every 2 s, then clears it after "Show each message for" (default 8 s). Optional status line ("Always show pregnancy status", with or without the partner) is re-sent every 4 s while pregnant, and comes back after each event message. |
 | Exit (or VRChat closes, or tracking paused) | Sends the final belly value, then Active false. The avatar's clock carries on from there. |
 | Past the due date | `stage` stays at 1. `bellyExtra` grows slowly from where it is up to 1 over `overdue.maxOverdueFraction` of the term (default 15%, about 6 weeks at 9 months), then stops. See [Extra size](#extra-size). |
-| Labor | See below. Kicks stop; contractions go out instead (4 on `kickRequest`, or on `fetalMovement` for avatars without it). |
+| Labor | See below. Kicks stop; contractions go out instead (4 on `FetalMovement`). |
 | Birth | The belly (and extra size) goes down to 0 over about 10 s, with `labor` = 4, then the belly is left alone. |
 
 ### Extra size
@@ -282,7 +214,7 @@ Most pregnancies have started labor by week 42 or 43 (Settings > Labor and birth
 | Question | Decision |
 |---|---|
 | Avatar clock ran while the app was closed | Snap back to the app's timeline. |
-| SDK changes | None. The app is self-contained; avatar-side pieces in 2b are optional. |
+| SDK changes | None. The app is self-contained; the avatar-side pieces in the parameter notes are optional. |
 | Conception in-game | Start a pregnancy automatically. |
 
 ## 5. Open questions
