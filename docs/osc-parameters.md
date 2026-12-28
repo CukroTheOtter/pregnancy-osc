@@ -120,7 +120,7 @@ Each buzz is held at least 400 ms (OGB reads on its own clock). OGB forgets ever
 
 | Situation | What the app does |
 |---|---|
-| Running, pregnant | Writes `stage` from the timeline about every `sendIntervalMs` (default 1 s) when it changed by at least `minStageChange`, and re-sends it every second anyway so in-game changes are put back. Plus Active and the heartbeat. |
+| Running, pregnant | Writes `stage` from the timeline, and `bellyExtra` with it, about every `sendIntervalMs` (default 1 s) when it changed by at least `minStageChange`, and re-sends both every second anyway so in-game changes are put back. Plus Active and the heartbeat. |
 | Running, pregnancy paused | Does not write `stage` or `bellyExtra`, so you can set them in-game. Both are sent again on resume. Kicks carry on. |
 | Running, not pregnant | Does not write `stage` (so the in-game menu still works). Still holds Active and the heartbeat. |
 | App starts or VRChat connects | **Snaps** `stage` to the app's timeline, ignoring whatever the avatar did while the app was closed. A visible jump is expected. |

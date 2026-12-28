@@ -510,6 +510,14 @@ impl Driver {
                     }
                 }
             }
+            // Extra size is held just like the belly.
+            Some("bellyExtra") if pregnant || hold_flat => {
+                if let Some(ParamValue::Float(sent)) = self.last_sent.get("bellyExtra") {
+                    if (v - sent).abs() > DRIFT {
+                        self.need_snap = true;
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -747,9 +755,10 @@ impl Driver {
             Some(ParamValue::Float(f)) => Some(*f),
             _ => None,
         };
-        if paused || self.birth.is_some() {
-            // Paused: leave the extra size alone. Just born: it goes down with the belly.
-        } else if force || last_extra.is_none_or(|l| (extra - l).abs() >= self.mapping.min_stage_change as f32 || (extra == 0.0 && l != 0.0)) {
+        let extra_changed = last_extra.is_none_or(|l| (extra - l).abs() >= self.mapping.min_stage_change as f32 || (extra == 0.0 && l != 0.0));
+        // Pregnant or waiting: it's sent with the belly below. Paused: left
+        // alone. Just born: it goes down with the belly.
+        if preg.is_none() && self.birth.is_none() && !waiting && (force || extra_changed) {
             self.push(&mut out, "bellyExtra", ParamValue::Float(extra), force);
         }
         self.need_profile = false;
@@ -776,8 +785,9 @@ impl Driver {
             let changed = last.is_none_or(|l| (stage - l).abs() >= self.mapping.min_stage_change as f32);
             let due = now_ms - self.last_stage_ms >= self.mapping.send_interval_ms as i64;
             let stale = now_ms - self.last_stage_ms >= REFRESH_MS;
-            if self.need_snap || (changed && due) || stale {
+            if self.need_snap || ((changed || extra_changed) && due) || stale {
                 self.push(&mut out, "stage", ParamValue::Float(stage), true);
+                self.push(&mut out, "bellyExtra", ParamValue::Float(extra), true);
                 self.last_stage_ms = now_ms;
                 self.need_snap = false;
                 self.belly_up = true;
@@ -786,6 +796,7 @@ impl Driver {
             // Grace period: hold the belly flat until the reveal.
             if self.need_snap || last != Some(0.0) || now_ms - self.last_stage_ms >= REFRESH_MS {
                 self.push(&mut out, "stage", ParamValue::Float(0.0), true);
+                self.push(&mut out, "bellyExtra", ParamValue::Float(0.0), true);
                 self.last_stage_ms = now_ms;
                 self.need_snap = false;
             }
@@ -1163,6 +1174,23 @@ mod tests {
         assert!(stage_of(&d.tick(now + 200, &data)).is_none());
         d.on_param("Pregnancy/Stage", s + 0.01, true, false);
         assert!(stage_of(&d.tick(now + 400, &data)).is_some(), "snapped back right away");
+    }
+
+    #[test]
+    fn extra_size_is_held_like_the_belly() {
+        let extra = |out: &[Send]| out.iter().find(|s| s.key == "bellyExtra").map(|s| s.value);
+        let mut d = Driver::new(Mapping::default());
+        d.set_connected(true);
+        let mut data = data_pregnant();
+        data.pregnancies[0].baby_count = 2;
+        let now = T0 + 100 * DAY_MS;
+        assert_eq!(extra(&d.tick(now, &data)), Some(ParamValue::Float(0.35)));
+        assert_eq!(extra(&d.tick(now + 200, &data)), None);
+        // Changed in-game: put back right away.
+        d.on_param("Pregnancy/BellyExtra", 0.0, true, false);
+        assert_eq!(extra(&d.tick(now + 400, &data)), Some(ParamValue::Float(0.35)));
+        // And every second, in case the change was never reported.
+        assert_eq!(extra(&d.tick(now + 400 + REFRESH_MS, &data)), Some(ParamValue::Float(0.35)));
     }
 
     #[test]
