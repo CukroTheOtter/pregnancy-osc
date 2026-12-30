@@ -154,6 +154,8 @@
       <button class="link-btn" onclick={() => (app.view = "settings")} aria-label="Link details (opens Settings)">
         {#if !inTauri}
           <span class="pill warn">Preview</span>
+        {:else if status?.unity}
+          <span class="pill warn">🎮 Unity test</span>
         {:else if status?.oscActive && status.vrchatRunning}
           <span class="pill ok"><span class="dot"></span>Linked</span>
         {:else}

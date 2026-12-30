@@ -139,7 +139,8 @@ function status(): Status {
   const kind = instanceKind(here);
   const safety = data.settings.safety;
   return {
-    vrchatRunning: true,
+    vrchatRunning: !beforeUnity,
+    unity: !!beforeUnity,
     vrchatSinceMs: mockVrchatSince,
     vrchatUntilMs: null,
     vrchatRuns: [{ sinceMs: mockVrchatSince - 26 * 3_600_000, untilMs: mockVrchatSince - 22 * 3_600_000 }],
@@ -484,6 +485,15 @@ function setAvatarGroup(avatarId: string, groupId: string | null) {
 let mapping: Mapping | null = null;
 
 
+/** Debug: your data as it was before "Test in Unity". */
+let beforeUnity: typeof data | null = null;
+/** Everything goes back as it was before the test, except your settings. */
+function stopUnity() {
+  if (!beforeUnity) return;
+  data = { ...beforeUnity, settings: data.settings };
+  beforeUnity = null;
+}
+
 /** Debug: a test buddy (or all of them) and everything they touched go away. */
 function removeTestBuddy(id?: string) {
   const mine = (userId: string | null | undefined) => (id ? userId === id : isTestBuddy(userId));
@@ -522,7 +532,10 @@ export const mock = {
   },
   async save_settings({ settings, share }: { settings: Settings; share?: string | null }) {
     // Turning debug mode off removes Test Buddy.
-    if (data.settings.debug && !settings.debug) removeTestBuddy();
+    if (data.settings.debug && !settings.debug) {
+      stopUnity();
+      removeTestBuddy();
+    }
     // A wait to find out follows a new pregnancy length (actions.rs retime_waits).
     const grace = graceMs(settings);
     if (grace !== graceMs(data.settings)) for (const w of data.waiting) w.revealMs = Math.min(w.timeMs, ...(w.funTimes ?? [])) + grace;
@@ -733,6 +746,7 @@ export const mock = {
     return JSON.stringify(data, null, 2);
   },
   async reset_data({ kind }: { kind: ResetKind }) {
+    if (beforeUnity) throw new Error("Turn off Test in Unity first.");
     const fresh = emptyData();
     if (kind === "everything") data = fresh;
     if (kind === "avatars") {
@@ -756,6 +770,7 @@ export const mock = {
     changed();
   },
   async import_backup({ json }: { json: string }) {
+    if (beforeUnity) throw new Error("Turn off Test in Unity first.");
     data = { ...emptyData(), ...JSON.parse(json) };
     changed();
   },
@@ -1063,6 +1078,11 @@ export const mock = {
     emit("kick", strength);
   },
   /** engine.rs `gave`: giving while pregnant wakes the baby up. */
+  async debug_unity({ on }: { on: boolean }) {
+    if (on) beforeUnity ??= structuredClone(data);
+    else stopUnity();
+    changed();
+  },
   async debug_give() {
     const p = pregnancyFor(data, data.currentAvatarId);
     if (p && !p.labor && data.settings.woohooWakes) wake(p, Date.now(), true);

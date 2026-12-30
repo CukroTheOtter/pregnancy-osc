@@ -546,6 +546,8 @@ export interface UpdateCheck {
 
 export interface Status {
   vrchatRunning: boolean;
+  /** Debug: Test in Unity is on (nothing is saved). */
+  unity: boolean;
   /** This (or the last) VRChat run: when it started and when it closed (null while it runs). */
   vrchatSinceMs?: number | null;
   vrchatUntilMs?: number | null;

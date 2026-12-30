@@ -154,6 +154,7 @@ pub fn save_settings(app: AppHandle, s: S, settings: Settings, share: Option<Str
         if old.debug && !settings.debug {
             pregsys_core::testbuddy::remove_all(&mut d, now_ms());
             d.debug_people.clear();
+            s.send(EngineCmd::Unity(false));
         }
         // A wait to find out follows a new pregnancy length (or wait setting).
         actions::retime_waits(&mut d, &old);
@@ -499,6 +500,9 @@ pub fn export_backup(s: S) -> R<String> {
 pub fn reset_data(app: AppHandle, s: S, kind: actions::ResetKind) -> R<()> {
     // Keep a copy of what we had, just in case.
     s.save_if_dirty()?;
+    if s.testing_in_unity() {
+        return Err("Turn off Test in Unity first.".into());
+    }
     let _ = s.store.daily_backup(&format!("before-reset-{}", now_ms()));
     actions::reset_data(&mut s.data.lock().unwrap(), kind);
     if kind == actions::ResetKind::Everything {
@@ -513,6 +517,9 @@ pub fn reset_data(app: AppHandle, s: S, kind: actions::ResetKind) -> R<()> {
 pub fn import_backup(app: AppHandle, s: S, json: String) -> R<()> {
     let data = storage::parse(&json).map_err(|e| e.to_string())?;
     // Keep a copy of what we had, just in case.
+    if s.testing_in_unity() {
+        return Err("Turn off Test in Unity first.".into());
+    }
     let _ = s.store.daily_backup(&format!("before-import-{}", now_ms()));
     *s.data.lock().unwrap() = data;
     changed(&app, &s, true);
@@ -641,6 +648,17 @@ pub fn open_feedback_page(app: AppHandle, bug: bool) -> R<()> {
 pub fn open_troubleshooting(app: AppHandle) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
     app.opener().open_url(TROUBLESHOOTING_PAGE, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Debug: Test in Unity. The app acts as if VRChat is running and sends to
+/// Av3Emulator on the usual ports; nothing is saved until it's off again.
+#[tauri::command]
+pub fn debug_unity(s: S, on: bool) -> R<()> {
+    if on && s.status.lock().unwrap().vrchat_running {
+        return Err("Close VRChat first: it uses the same ports.".into());
+    }
+    s.send(EngineCmd::Unity(on));
+    Ok(())
 }
 
 /// Debug: pretend giving (your plug inside someone): wakes the baby up.

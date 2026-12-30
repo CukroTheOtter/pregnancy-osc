@@ -221,3 +221,14 @@ Most pregnancies have started labor by week 42 or 43 (Settings > Labor and birth
 
 1. **Speed on exit:** should the app set `progressionSpeed` on exit so the avatar keeps the app's pace? (It changes a saved menu setting, so it's off for now.)
 2. ~~Overdue~~: answered. Labor starts by week 42 on its own (unless *When I say*), and the overdue belly stops growing at full extra size.
+
+## Testing in Unity
+
+The app can drive your avatar in [Av3Emulator](https://github.com/lyuma/Av3Emulator), without VRChat.
+
+1. Close VRChat.
+2. In the app, tap the title 5 times, then turn on **Settings > Debug > Test in Unity**. The top bar says 🎮 Unity test.
+3. In Unity, add the `LyumaAv3Osc` component, leave the ports at 9000 and 9001, tick **Open Socket** and press Play.
+4. Use the Debug buttons: **Pregnant**, then **Find out now**, then **Jump to week** and the kick and labor buttons.
+
+Nothing is saved while it's on. Turning it off (or closing the app) leaves your data as it was before; settings you changed stay changed. The emulator can't say which parameters your avatar has, so the app sends all of them and Unity ignores the extra ones.

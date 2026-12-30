@@ -25,6 +25,8 @@ pub enum EngineCmd {
     DebugWoohoo(Option<f64>),
     /// Debug: end the SPS WooHoo session (the next one counts right away).
     DebugNewSession,
+    /// Debug: Test in Unity on or off (Av3Emulator stands in for VRChat).
+    Unity(bool),
     /// Debug: kick right now.
     DebugKick(pregsys_core::movement::KickStrength),
     /// Debug: pretend your plug was inside someone long enough (giving).
@@ -51,6 +53,8 @@ pub struct PlugLive {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub vrchat_running: bool,
+    /// Debug: Test in Unity is on (nothing is saved).
+    pub unity: bool,
     /// This (or the last) VRChat run: when it started and when it closed.
     pub vrchat_since_ms: Option<i64>,
     pub vrchat_until_ms: Option<i64>,
@@ -184,6 +188,9 @@ pub struct Shared {
     pub status: Mutex<Status>,
     pub engine: Mutex<Option<Sender<EngineCmd>>>,
     pub dirty: AtomicBool,
+    /// Test in Unity: your data as it was before. While it's here, nothing is
+    /// saved, and turning the test off puts it back.
+    pub unity_saved: Mutex<Option<AppData>>,
     pub load_warning: Mutex<Option<String>>,
     pub tray_available: AtomicBool,
     pub quitting: AtomicBool,
@@ -224,8 +231,43 @@ impl Shared {
         }
     }
 
+    pub fn testing_in_unity(&self) -> bool {
+        self.unity_saved.lock().unwrap().is_some()
+    }
+
+    /// Saves, then sets the real data aside for a Unity test.
+    pub fn unity_start(&self) -> Result<(), String> {
+        self.save_if_dirty()?;
+        let mut saved = self.unity_saved.lock().unwrap();
+        if saved.is_none() {
+            let mut d = self.data.lock().unwrap();
+            *saved = Some(d.clone());
+            // No instance left over from your last VRChat run.
+            d.instance = Default::default();
+        }
+        Ok(())
+    }
+
+    /// Everything goes back as it was before the test, except your settings.
+    pub fn unity_stop(&self) {
+        let mut saved = self.unity_saved.lock().unwrap();
+        let Some(mut before) = saved.take() else { return };
+        let mut d = self.data.lock().unwrap();
+        before.settings = d.settings.clone();
+        if !before.settings.debug {
+            pregsys_core::testbuddy::remove_all(&mut before, pregsys_core::now_ms());
+            before.debug_people.clear();
+        }
+        *d = before;
+        drop(d);
+        self.mark_dirty();
+    }
+
     /// Saves now if anything changed.
     pub fn save_if_dirty(&self) -> Result<(), String> {
+        if self.testing_in_unity() {
+            return Ok(());
+        }
         if self.dirty.swap(false, Ordering::SeqCst) {
             let data = self.data.lock().unwrap().clone();
             if let Err(e) = self.store.save(&data) {

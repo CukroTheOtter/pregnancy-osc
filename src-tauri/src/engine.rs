@@ -72,6 +72,8 @@ struct Engine {
     /// which avatar ID it is, so it waits here for the matching change.
     log_avatar_name: Option<(String, Instant)>,
     pending_params_fetch: Option<Instant>,
+    /// Debug, Test in Unity: since when. Av3Emulator stands in for VRChat.
+    unity: Option<Instant>,
     /// Check the worn avatar more often until then (the log said you're switching).
     fast_poll_until: Option<Instant>,
     /// In-game App Controls buttons.
@@ -206,6 +208,7 @@ impl Engine {
             last_avatar_change: None,
             log_avatar_name: None,
             pending_params_fetch: None,
+            unity: None,
             fast_poll_until: None,
             controls: Default::default(),
             sps: Default::default(),
@@ -260,6 +263,14 @@ impl Engine {
                     self.woohoo_note = None;
                     let gap_ms = self.shared.data.lock().unwrap().settings.sps.gap_seconds as i64 * 1000;
                     self.debug_session_until = Some(now_ms() + gap_ms);
+                }
+                Ok(EngineCmd::Unity(on)) => {
+                    self.trace.note("command", if on { "Test in Unity: on" } else { "Test in Unity: off" });
+                    if on {
+                        self.start_unity();
+                    } else {
+                        self.stop_unity();
+                    }
                 }
                 Ok(EngineCmd::DebugGive) => {
                     self.trace.note("command", "Debug: giving");
@@ -398,6 +409,7 @@ impl Engine {
             self.read_logs(now);
             self.check_reveal(now);
             self.check_due(now);
+            self.unity_stand_in(now);
             self.tick_labor(now);
             self.check_hatched(now);
             self.note_worn(now);
@@ -419,8 +431,75 @@ impl Engine {
         }
     }
 
+    fn start_unity(&mut self) {
+        if self.unity.is_some() || self.vrchat {
+            return;
+        }
+        if let Err(e) = self.shared.unity_start() {
+            self.shared.status.lock().unwrap().note = Some(format!("Could not save: {e}"));
+            return;
+        }
+        self.driver.forget_avatar();
+        self.unity = Some(Instant::now());
+        self.check_processes();
+        let _ = self.app.emit("data-changed", ());
+    }
+
+    /// Lets go of the emulator and puts your data back.
+    fn stop_unity(&mut self) {
+        if self.unity.take().is_none() {
+            return;
+        }
+        self.handoff();
+        self.driver.set_connected(false);
+        self.driver.forget_avatar();
+        self.controls.reset();
+        self.sps.reset();
+        self.afk = false;
+        self.posture = Posture::default();
+        self.pending_params_fetch = None;
+        self.vrchat = false;
+        self.shared.unity_stop();
+        let _ = self.app.emit("data-changed", ());
+        let _ = self.app.emit("instance-changed", ());
+    }
+
+    /// Av3Emulator says which avatar it is once, when it starts playing. If the
+    /// app missed that, it uses a stand-in.
+    fn unity_stand_in(&mut self, now: i64) {
+        let waited = self.unity.is_some_and(|t| t.elapsed() >= Duration::from_secs(3));
+        if !waited || self.driver.avatar_id().is_some() {
+            return;
+        }
+        let id = "local:unity-test";
+        self.on_avatar_change(id, now);
+        if let Some(p) = self.shared.data.lock().unwrap().avatars.get_mut(id) {
+            p.name = Some("Unity test".into());
+        }
+    }
+
+    /// The emulator has no OSCQuery, so it counts as having every parameter
+    /// (it ignores the ones your avatar doesn't).
+    fn unity_avatar_info(&self) -> pregsys_osc::oscquery::AvatarInfo {
+        let m = self.driver.mapping();
+        let app = m.parameters.values().map(|p| &p.name);
+        let mut names: Vec<String> = app.chain(m.sync.iter().map(|p| &p.name)).filter(|n| !n.is_empty()).cloned().collect();
+        names.sort();
+        names.dedup();
+        let params = names.into_iter().map(|name| pregsys_osc::oscquery::AvatarParam { name, value: None }).collect();
+        pregsys_osc::oscquery::AvatarInfo { avatar_id: None, params }
+    }
+
     fn check_processes(&mut self) {
-        let r = self.procs.check();
+        let mut r = self.procs.check();
+        if self.unity.is_some() {
+            if r.vrchat {
+                self.trace.note("vrchat", "VRChat started: Test in Unity off");
+                self.stop_unity();
+            } else {
+                r.vrchat = true;
+            }
+        }
         if self.vrchat && !r.vrchat {
             // VRChat closed: release the avatar and go quiet. The bridge stays
             // up so the next VRChat finds it at start-up.
@@ -472,7 +551,11 @@ impl Engine {
     }
 
     fn ensure_bridge(&mut self) {
-        let osc = self.shared.data.lock().unwrap().settings.osc.clone();
+        let mut osc = self.shared.data.lock().unwrap().settings.osc.clone();
+        // Av3Emulator is on VRChat's usual ports, whatever yours are set to.
+        if self.unity.is_some() {
+            osc = Default::default();
+        }
         // Started even before VRChat runs: VRChat only looks for OSCQuery apps
         // at its start-up, so the app must already be there (e.g. VRCX
         // launching both at once).
@@ -525,7 +608,7 @@ impl Engine {
         // While a new avatar loads, VRChat's OSCQuery shows no avatar for a
         // moment, as it does with OSC off: that isn't OSC going off.
         let loading = self.linked && self.driver.loading();
-        let linked = self.vrchat && self.bridge.as_ref().is_some_and(|b| b.linked() || loading);
+        let linked = self.vrchat && self.bridge.as_ref().is_some_and(|b| b.linked() || loading || self.unity.is_some());
         if linked == self.linked {
             return;
         }
@@ -770,7 +853,11 @@ impl Engine {
             return;
         }
         self.pending_params_fetch = None;
-        let Some(info) = self.bridge.as_ref().and_then(|b| b.avatar_info()) else {
+        let info = match self.unity {
+            Some(_) => Some(self.unity_avatar_info()),
+            None => self.bridge.as_ref().and_then(|b| b.avatar_info()),
+        };
+        let Some(info) = info else {
             // VRChat not found yet (it can take a few seconds), or its OSC is
             // off: keep checking, so the link comes back when it's on again.
             if self.bridge.is_some() {
@@ -1614,7 +1701,8 @@ impl Engine {
 
     fn publish_status(&mut self) {
         let mut st = self.shared.status.lock().unwrap();
-        st.vrchat_running = self.vrchat;
+        st.vrchat_running = self.vrchat && self.unity.is_none();
+        st.unity = self.unity.is_some();
         st.last_heard_ms = self.last_heard_ms;
         st.steamvr_running = self.steamvr;
         st.ogb_port = self.bridge.as_ref().and_then(|b| b.ogb()).map(|a| a.port());

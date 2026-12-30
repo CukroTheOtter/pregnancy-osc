@@ -120,6 +120,20 @@
   <p class="muted small">Pretend events to see how the system reacts in VRChat. Everything goes through the real system: partner guess, belly, notifications.</p>
 
   <div class="group">
+    <strong>🎮 Test in Unity</strong>
+    <span class="muted small">For Av3Emulator, without VRChat. The app acts as if VRChat is running and sends to the emulator on ports 9000 and 9001. <b>Nothing is saved while it's on</b>: turning it off puts your data back as it was (settings changes stay).</span>
+    <label class="note">
+      <input type="checkbox" checked={!!st?.unity} disabled={!!st?.vrchatRunning} onchange={(e) => run(e.currentTarget.checked ? "Test in Unity on" : "Test in Unity off: your data is back", () => api.debugUnity(e.currentTarget.checked))} />
+      <span>Test in Unity</span>
+    </label>
+    {#if st?.vrchatRunning}
+      <span class="muted small">Close VRChat first: it uses the same ports.</span>
+    {:else if st?.unity}
+      <span class="muted small">In Unity, add <code>LyumaAv3Osc</code> with <b>Open Socket</b> on, press Play, then use the buttons below. A test pregnancy is quickest: 💕 Pregnant, then Find out now.</span>
+    {/if}
+  </div>
+
+  <div class="group">
     <strong>💕 Pretend a WooHoo</strong>
     <span class="muted small">{laborWoohoo ? `Week 37 or later: a WooHoo can start labor here (${Math.round(laborChance * 100)}% now). 🎲 rolls it, 💕 starts it, 🤍 doesn't. You get the same notification as in-game.` : p ? `${noLaborWhy}. A WooHoo goes in the history as "Already pregnant".` : w ? "Waiting already: another WooHoo is a second chance if the first didn't take." : "Uses who's in your instance right now for the partner guess."}</span>
     <div class="row">
@@ -291,7 +305,7 @@
   <div class="group readout">
     <strong>📡 Live</strong>
     <code>
-      VRChat: {st?.vrchatRunning ? "running" : "not running"} · OSC: {st?.oscActive ? `linked${st.oscquery ? " (OSCQuery)" : ""}` : "off"}<br />
+      VRChat: {st?.unity ? "Unity test" : st?.vrchatRunning ? "running" : "not running"} · OSC: {st?.oscActive ? `linked${st.oscquery ? " (OSCQuery)" : ""}` : "off"}<br />
       Sending to: {st?.sendTarget ?? "-"} · listening on {st?.recvPort ?? "-"}<br />
       Belly sent: {st?.lastStage != null ? st.lastStage.toFixed(4) : "-"} · extra size: {st?.lastExtra != null ? st.lastExtra.toFixed(2) : "-"}<br />
       Avatar: {st?.avatarId ?? "-"}<br />

@@ -135,6 +135,7 @@ export const api = {
   /** Debug: how many babies (1 to 4) on this pregnancy or grace period. */
   debugSetBabies: (count: number) => call<void>("debug_set_babies", { count }),
   debugGive: () => call<void>("debug_give"),
+  debugUnity: (on: boolean) => call<void>("debug_unity", { on }),
   debugKick: (strength: import("./types").KickStrength) => call<void>("debug_kick", { strength }),
   debugClearTestAchievements: () => call<void>("debug_clear_test_achievements"),
   debugAddPerson: (name: string, userId: string | null) => call<void>("debug_add_person", { name, userId }),
