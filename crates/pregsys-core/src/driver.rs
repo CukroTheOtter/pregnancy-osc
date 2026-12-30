@@ -176,6 +176,8 @@ pub struct Driver {
     /// Belly movement: when the next kick is due, when the kick parameter
     /// `fetalMovement` goes back to 0.
     next_kick_ms: Option<i64>,
+    /// What that wait was picked for: pregnancy, personality, "How often".
+    kick_plan: Option<(String, Option<movement::KickMood>, movement::KickFrequency)>,
     kick_reset_ms: Option<i64>,
     /// Kicks sent since the engine last asked (for the kick log), and
     /// whether each came from the debug button.
@@ -238,6 +240,7 @@ impl Driver {
             paused: false,
             snap_back: None,
             next_kick_ms: None,
+            kick_plan: None,
             kick_reset_ms: None,
             kicks_sent: Vec::new(),
             forced_kick: None,
@@ -947,6 +950,13 @@ impl Driver {
         let busy = if awake { 3.0 } else if boost { 2.0 } else { 1.0 };
         let mood = s.kick_moods.then(|| p.kick_mood());
         let rate = busy * mood.map_or(1.0, |m| m.rate() * movement::spell(&p.id, now_ms));
+        // Another personality or "How often": the old wait no longer fits.
+        let plan = (p.id.clone(), mood, s.kick_frequency);
+        if self.kick_plan.as_ref() != Some(&plan) {
+            if self.kick_plan.replace(plan).is_some() {
+                self.next_kick_ms = None;
+            }
+        }
         let delay = || (movement::next_kick_delay_ms(s.kick_frequency, p.baby_count, fertility::roll()) as f64 / rate) as i64;
         let due = *self.next_kick_ms.get_or_insert_with(|| now_ms + delay());
         if now_ms < due {
@@ -1636,6 +1646,24 @@ mod tests {
         data.settings.kicks = false;
         let start = T0 + 210 * DAY_MS;
         assert!((0..200).all(|i| d.tick(start + i * 60_000, &data).iter().all(|s| s.key != "fetalMovement")));
+    }
+
+    #[test]
+    fn changing_how_often_or_the_personality_restarts_the_wait() {
+        let mut d = Driver::new(Mapping::default());
+        d.set_connected(true);
+        let mut data = data_pregnant();
+        data.settings.kicks_with_partner = false;
+        data.settings.kick_frequency = movement::KickFrequency::Calm;
+        data.pregnancies[0].kick_mood = Some(movement::KickMood::Sleepy);
+        let start = T0 + 210 * DAY_MS;
+        let kicked = |d: &mut Driver, data: &AppData, from: i64, secs: i64| (0..secs).any(|i| d.tick(from + i * 1000, data).iter().any(|s| s.key == "fetalMovement" && s.value != ParamValue::Int(0)));
+        // Sleepy and calm: 16 minutes at the very least.
+        assert!(!kicked(&mut d, &data, start, 60));
+        data.settings.kick_frequency = movement::KickFrequency::Active;
+        data.pregnancies[0].kick_mood = Some(movement::KickMood::Bouncy);
+        // Bouncy and active: 4 minutes at the very most, even in a quiet spell.
+        assert!(kicked(&mut d, &data, start + 60_000, 241));
     }
 
     #[test]
