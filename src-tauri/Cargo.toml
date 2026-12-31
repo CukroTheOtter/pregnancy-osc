@@ -21,7 +21,7 @@ pregsys-osc = { version = "0.1.0", path = "../crates/pregsys-osc" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serialport = { version = "4", default-features = false }
-sysinfo = "0.39.6"
+sysinfo = "0.40.5"
 tauri = { version = "2.12.4", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2.7.0"
 tauri-plugin-dialog = "2.8.3"
